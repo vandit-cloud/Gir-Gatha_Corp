@@ -5,9 +5,14 @@ const envSchema = z.object({
   SESSION_SECRET: z.string().min(32),
   SESSION_COOKIE_NAME: z.string().default("eils_session"),
   SESSION_TTL_HOURS: z.coerce.number().default(12),
+  // trim(): pasted dashboard values often carry a stray space or newline.
   DOCUMENT_ENCRYPTION_KEY: z
     .string()
-    .length(64, "DOCUMENT_ENCRYPTION_KEY must be a 64-char hex string (32 bytes)"),
+    .trim()
+    .regex(
+      /^[0-9a-fA-F]{64}$/,
+      "DOCUMENT_ENCRYPTION_KEY must be exactly 64 hex characters (0-9, a-f) — paste only the value after '=', without quotes",
+    ),
   STORAGE_ENDPOINT: z.string().min(1),
   STORAGE_REGION: z.string().default("us-east-1"),
   STORAGE_BUCKET: z.string().min(1),
