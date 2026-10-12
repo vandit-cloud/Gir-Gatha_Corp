@@ -64,7 +64,8 @@ async function seedAuditLog(params: {
   });
 }
 
-const prisma = new PrismaClient();
+// Long transaction timeout: seeding a remote database pays a round trip per query.
+const prisma = new PrismaClient({ transactionOptions: { timeout: 120_000, maxWait: 20_000 } });
 faker.seed(42);
 
 const DEV_PASSWORD = "DevPass!2026"; // development-only credential, never used in production
