@@ -6,7 +6,7 @@ services:
     name: food-truck
     runtime: node
     plan: free # sleeps after ~15 min idle; first request then takes ~1 min
-    region: singapore # closest Render region to the Supabase project (Sydney, ap-southeast-2)
+    region: singapore # same region as the Supabase project (Singapore, ap-southeast-1)
     # Free plan has no preDeployCommand, so migrations run at the start of the build.
     # A failed migration fails the build, and the previous deploy keeps serving.
     buildCommand: >-
@@ -41,7 +41,7 @@ services:
       - key: STORAGE_ENDPOINT
         sync: false
       - key: STORAGE_REGION
-        value: ap-southeast-2 # must match the Supabase project's region (Sydney)
+        value: ap-southeast-1 # must match the Supabase project's region (Singapore)
       - key: STORAGE_BUCKET
         value: inventory-documents
       - key: STORAGE_ACCESS_KEY_ID
