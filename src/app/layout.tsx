@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
+import { COMPANY_NAME } from "@/lib/brand";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -17,8 +18,8 @@ export const viewport: Viewport = {
 // System fonts render immediately with zero network dependency.
 
 export const metadata: Metadata = {
-  title: "Enterprise Inventory & Logistics Management System",
-  description: "Inventory, stock, vehicle, driver and logistics management platform.",
+  title: { default: COMPANY_NAME, template: `%s | ${COMPANY_NAME}` },
+  description: `${COMPANY_NAME} — inventory, stock, vehicle, driver and logistics management platform.`,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

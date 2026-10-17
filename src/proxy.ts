@@ -15,6 +15,10 @@ export function proxy(request: NextRequest) {
     PUBLIC_PATHS.includes(pathname) ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api/auth") ||
+    // Company logo + app icons are shown on the login page, before a session exists.
+    pathname.startsWith("/brand/") ||
+    pathname === "/icon.png" ||
+    pathname === "/apple-icon.png" ||
     pathname === "/favicon.ico";
 
   const hasSessionCookie = request.cookies.has(SESSION_COOKIE_NAME);

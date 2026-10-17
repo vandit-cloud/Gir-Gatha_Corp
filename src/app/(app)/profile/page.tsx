@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ProfileNameForm } from "@/components/profile/profile-name-form";
 import { ChangePasswordForm } from "@/components/profile/change-password-form";
+import { ChangeEmailForm } from "@/components/profile/change-email-form";
 import { SessionList } from "@/components/profile/session-list";
 
 export const metadata = { title: "Profile & Account" };
@@ -14,7 +15,7 @@ export default async function ProfilePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Profile & Account" description="Your account details, password and signed-in devices." />
+      <PageHeader title="Profile & Account" description="Your account details, email, password and signed-in devices." />
 
       <Card>
         <CardHeader>
@@ -32,6 +33,15 @@ export default async function ProfilePage() {
             </div>
           </dl>
           <ProfileNameForm name={user.name} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Change email</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ChangeEmailForm />
         </CardContent>
       </Card>
 

@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { format } from "date-fns";
-import { Truck } from "lucide-react";
+import { ReceiptText, Truck } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { requirePermission, hasPermission } from "@/lib/auth/guard";
 import { getSessionUser } from "@/lib/auth/session";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { EmptyState } from "@/components/shared/empty-state";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -81,14 +82,21 @@ export default async function SalesOrderDetailPage({
         title={so.soNumber}
         description={`Sales order for ${so.customer.name}`}
         actions={
-          <SalesOrderWorkflowActions
-            soId={so.id}
-            soNumber={so.soNumber}
-            status={so.status}
-            canEdit={canEdit}
-            canApprove={canApprove}
-            hasActiveTrips={trips.some((t) => t.status !== "CANCELLED")}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/sales/orders/${so.id}/invoice`} target="_blank">
+                <ReceiptText className="h-4 w-4" /> Invoice
+              </Link>
+            </Button>
+            <SalesOrderWorkflowActions
+              soId={so.id}
+              soNumber={so.soNumber}
+              status={so.status}
+              canEdit={canEdit}
+              canApprove={canApprove}
+              hasActiveTrips={trips.some((t) => t.status !== "CANCELLED")}
+            />
+          </div>
         }
       />
 

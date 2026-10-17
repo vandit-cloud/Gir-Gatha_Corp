@@ -24,6 +24,8 @@ export function notificationHref(entityType: string | null, entityId: string | n
     case "Item":
       return `/items/${entityId}`;
     // These have no per-record page; link to the list they appear on.
+    case "User":
+      return "/settings/users";
     case "ShiftHandover":
       return "/operations/shifts/handover";
     case "NextDayChecklistItem":

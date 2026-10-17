@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { format } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth/guard";
+import { CompanyLetterhead } from "@/components/shared/company-brand";
 import { PrintButton } from "@/components/purchase-orders/print-button";
 
 export const metadata = { title: "Print Purchase Order" };
@@ -37,15 +38,17 @@ export default async function PurchaseOrderPrintPage({
         <PrintButton />
       </div>
 
-      <div className="mb-6 flex items-start justify-between border-b pb-4">
-        <div>
-          <h1 className="text-xl font-semibold">Purchase Order</h1>
-          <p className="text-sm text-neutral-600">{po.poNumber}</p>
-        </div>
-        <div className="text-right text-sm">
-          <p>Date: {format(po.date, "dd MMM yyyy")}</p>
-          <p>Status: {po.status.replace(/_/g, " ")}</p>
-        </div>
+      <div className="mb-6">
+        <CompanyLetterhead
+          title="Purchase Order"
+          documentNumber={po.poNumber}
+          meta={
+            <>
+              <p>Date: {format(po.date, "dd MMM yyyy")}</p>
+              <p>Status: {po.status.replace(/_/g, " ")}</p>
+            </>
+          }
+        />
       </div>
 
       <div className="mb-6 grid grid-cols-2 gap-6 text-sm">

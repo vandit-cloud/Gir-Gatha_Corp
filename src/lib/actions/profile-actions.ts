@@ -7,7 +7,7 @@ import { writeAuditLog } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/lib/validators/common";
 import { actionError } from "@/lib/validators/common";
-import { updateProfileSchema, changePasswordSchema } from "@/lib/validators/profile";
+import { updateProfileSchema, changePasswordSchema, changeEmailSchema } from "@/lib/validators/profile";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { hashToken } from "@/lib/crypto";
 import { env } from "@/lib/env";
@@ -61,6 +61,41 @@ export async function changeMyPasswordAction(input: unknown): Promise<ActionResu
       newValues: { passwordChanged: true },
     });
 
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+export async function changeMyEmailAction(input: unknown): Promise<ActionResult<undefined>> {
+  try {
+    const user = await requireUser();
+    const data = changeEmailSchema.parse(input);
+
+    const existing = await prisma.user.findUnique({ where: { id: user.id } });
+    if (!existing) throw new Error("User not found.");
+
+    const valid = await verifyPassword(data.currentPassword, existing.passwordHash);
+    if (!valid) throw new Error("Current password is incorrect.");
+
+    if (data.newEmail === existing.email) throw new Error("This is already your email address.");
+
+    const taken = await prisma.user.findUnique({ where: { email: data.newEmail } });
+    if (taken) throw new Error("This email address is already used by another account.");
+
+    await prisma.user.update({ where: { id: user.id }, data: { email: data.newEmail } });
+
+    await writeAuditLog({
+      userId: user.id,
+      action: "EDIT",
+      entityType: "User",
+      entityId: user.id,
+      oldValues: { email: existing.email },
+      newValues: { email: data.newEmail },
+    });
+
+    revalidatePath("/profile");
+    revalidatePath("/", "layout");
     return { ok: true, data: undefined };
   } catch (error) {
     return actionError(error);

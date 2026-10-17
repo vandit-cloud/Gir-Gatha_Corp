@@ -139,7 +139,7 @@ async function seedUsers(roles: Record<string, string>) {
 async function seedSettings(adminId: string) {
   console.log("Seeding system settings...");
   const defaults: [string, unknown][] = [
-    ["COMPANY_NAME", "Demo Foods & Logistics Pvt Ltd"],
+    ["COMPANY_NAME", "Gir Gatha Corporation"],
     ["CURRENCY", "INR"],
     ["DATE_FORMAT", "DD/MM/YYYY"],
     ["TIME_ZONE", "Asia/Kolkata"],

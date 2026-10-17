@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { format } from "date-fns";
 import { requirePermission } from "@/lib/auth/guard";
+import { CompanyLetterhead } from "@/components/shared/company-brand";
 import { prisma } from "@/lib/prisma";
 import { PrintButton } from "@/components/shared/print-button";
 
@@ -44,16 +45,11 @@ export default async function PrintStockOutwardPage({
         <PrintButton />
       </div>
 
-      <header className="flex items-start justify-between border-b pb-4">
-        <div>
-          <h1 className="text-xl font-bold">Stock Outward Slip</h1>
-          <p className="text-sm text-muted-foreground">Enterprise Inventory &amp; Logistics</p>
-        </div>
-        <div className="text-right">
-          <p className="text-lg font-semibold">{outward.outwardNumber}</p>
-          <p className="text-sm text-muted-foreground">{format(outward.date, "dd MMM yyyy")}</p>
-        </div>
-      </header>
+      <CompanyLetterhead
+        title="Stock Outward Slip"
+        documentNumber={outward.outwardNumber}
+        meta={format(outward.date, "dd MMM yyyy")}
+      />
 
       <section className="grid grid-cols-2 gap-4 text-sm">
         <div>

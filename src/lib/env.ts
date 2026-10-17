@@ -30,6 +30,9 @@ const envSchema = z.object({
     .transform((v) => v === "true"),
   RATE_LIMIT_LOGIN_MAX_ATTEMPTS: z.coerce.number().default(5),
   RATE_LIMIT_LOGIN_WINDOW_MINUTES: z.coerce.number().default(15),
+  // Optional "Continue with Google" sign-in. Leave both empty to hide the button.
+  GOOGLE_CLIENT_ID: z.string().trim().default(""),
+  GOOGLE_CLIENT_SECRET: z.string().trim().default(""),
 });
 
 export const env = envSchema.parse(process.env);

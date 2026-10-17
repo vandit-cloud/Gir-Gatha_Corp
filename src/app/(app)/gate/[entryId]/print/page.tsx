@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { format } from "date-fns";
 import { requirePermission } from "@/lib/auth/guard";
+import { CompanyLetterhead } from "@/components/shared/company-brand";
 import { getGateEntryForPrint } from "@/lib/services/gate";
 import { PrintButton } from "./print-button";
 
@@ -32,10 +33,7 @@ export default async function GatePassPrintPage({
         </div>
 
         <div className="space-y-4 rounded-lg border p-6">
-          <div className="text-center">
-            <h2 className="text-lg font-bold uppercase tracking-wide">Vehicle Gate Pass</h2>
-            <p className="text-sm text-muted-foreground">Gate Entry #: {entry.gateEntryNumber}</p>
-          </div>
+          <CompanyLetterhead title="Vehicle Gate Pass" meta={`Gate Entry #: ${entry.gateEntryNumber}`} />
 
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
             <div>

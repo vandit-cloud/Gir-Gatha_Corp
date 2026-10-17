@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { passwordSchema } from "@/lib/validators/user";
+import { passwordSchema, userSchema } from "@/lib/validators/user";
 
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(1, "Name is required.").max(150),
@@ -13,3 +13,11 @@ export const changePasswordSchema = z.object({
 });
 
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+export const changeEmailSchema = z.object({
+  // Same normalisation as userSchema/login, so the new address is matched exactly on sign-in.
+  newEmail: userSchema.shape.email,
+  currentPassword: z.string().min(1, "Current password is required."),
+});
+
+export type ChangeEmailInput = z.infer<typeof changeEmailSchema>;

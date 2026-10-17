@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SystemSettingsForm } from "@/components/settings/system-settings-form";
 import { SETTING_KEYS } from "@/lib/validators/settings";
+import { COMPANY_NAME } from "@/lib/brand";
 
 export const metadata = { title: "System Settings" };
 
@@ -67,7 +68,7 @@ export default async function SettingsPage() {
 
       <SystemSettingsForm
         initialValues={{
-          companyName: valueOf(map, SETTING_KEYS.COMPANY_NAME, "Enterprise Inventory & Logistics"),
+          companyName: valueOf(map, SETTING_KEYS.COMPANY_NAME, COMPANY_NAME),
           currency: valueOf(map, SETTING_KEYS.CURRENCY, "INR"),
           dateFormat: valueOf(map, SETTING_KEYS.DATE_FORMAT, "DD/MM/YYYY"),
           timeZone: valueOf(map, SETTING_KEYS.TIME_ZONE, "Asia/Calcutta"),

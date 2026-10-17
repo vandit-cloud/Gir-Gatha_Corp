@@ -1,5 +1,6 @@
 import { format } from "date-fns";
 import { requirePermission } from "@/lib/auth/guard";
+import { CompanyLetterhead } from "@/components/shared/company-brand";
 import { prisma } from "@/lib/prisma";
 import { PrintButton } from "@/components/shared/print-button";
 import { temperatureLogFilterSchema } from "@/lib/validators/storage-temperature";
@@ -56,16 +57,15 @@ export default async function PrintStorageTemperaturePage({
         <PrintButton />
       </div>
 
-      <header className="flex items-start justify-between border-b pb-4">
-        <div>
-          <h1 className="text-xl font-bold">Storage Temperature Log</h1>
-          <p className="text-sm text-muted-foreground">Enterprise Inventory &amp; Logistics</p>
-        </div>
-        <div className="text-right text-sm text-muted-foreground">
-          <p>Printed {format(new Date(), "dd MMM yyyy, HH:mm")}</p>
-          <p>{logs.length.toLocaleString()} reading(s)</p>
-        </div>
-      </header>
+      <CompanyLetterhead
+        title="Storage Temperature Log"
+        meta={
+          <>
+            <p>Printed {format(new Date(), "dd MMM yyyy, HH:mm")}</p>
+            <p>{logs.length.toLocaleString()} reading(s)</p>
+          </>
+        }
+      />
 
       <p className="text-sm text-muted-foreground">
         {filterSummary.length > 0 ? filterSummary.join(" · ") : "All readings"}
