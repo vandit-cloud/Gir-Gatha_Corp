@@ -9,7 +9,7 @@ import { nextDocumentNumber } from "@/lib/numbering";
 import { applyStockMovement } from "@/lib/services/inventory";
 import { applyReceiptToPurchaseOrder } from "@/lib/services/purchase-order";
 import { notifyRoleByName } from "@/lib/services/notifications";
-import { validateUpload, uploadObject, getSignedDownloadUrl } from "@/lib/storage";
+import { validateUpload, uploadObject, getSignedDownloadUrl, deleteObject } from "@/lib/storage";
 import type { ActionResult } from "@/lib/validators/common";
 import { actionError } from "@/lib/validators/common";
 import { createInwardSchema, updateInwardSchema, type CreateInwardInput } from "@/lib/validators/stock-inward";
@@ -390,6 +390,52 @@ export async function cancelInwardAction(id: string): Promise<ActionResult> {
     });
     revalidatePath(`/stock/inward/${id}`);
     revalidatePath("/stock/inward");
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/**
+ * Permanently deletes an inward that is still a DRAFT. Drafts have never been
+ * approved or received, so no stock movement, ledger entry or PO receipt points
+ * at them. Anything past DRAFT must be cancelled instead, to keep its history.
+ */
+export async function deleteInwardAction(id: string): Promise<ActionResult> {
+  try {
+    const user = await requirePermission("STOCK_INWARD_ARCHIVE");
+
+    const { inward, storageKeys } = await prisma.$transaction(async (tx) => {
+      const inward = await tx.stockInward.findUniqueOrThrow({
+        where: { id },
+        include: { attachments: { select: { id: true, storageKey: true } } },
+      });
+      if (inward.status !== InwardStatus.DRAFT) {
+        throw new Error("Only draft inwards can be deleted. Cancel this inward instead.");
+      }
+      const attachmentIds = inward.attachments.map((a) => a.id);
+      await tx.documentAccessLog.deleteMany({ where: { attachmentId: { in: attachmentIds } } });
+      await tx.attachment.deleteMany({ where: { id: { in: attachmentIds } } });
+      // A draft can carry approvals from an earlier submit → reject round-trip.
+      await tx.approval.deleteMany({ where: { inwardFk: id } });
+      await tx.stockInward.delete({ where: { id } }); // line items cascade
+      return { inward, storageKeys: inward.attachments.map((a) => a.storageKey) };
+    });
+
+    // Files go after the commit; a failed file delete only leaves an orphan in the bucket.
+    for (const key of storageKeys) {
+      await deleteObject(key).catch((error) => console.error("Failed to delete inward attachment file:", key, error));
+    }
+
+    await writeAuditLog({
+      userId: user.id,
+      action: "ARCHIVE",
+      entityType: "StockInward",
+      entityId: id,
+      oldValues: { inwardNumber: inward.inwardNumber, status: inward.status, deleted: true },
+    });
+    revalidatePath("/stock/inward");
+    revalidatePath("/dashboard");
     return { ok: true, data: undefined };
   } catch (error) {
     return actionError(error);

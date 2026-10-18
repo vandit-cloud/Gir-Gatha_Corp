@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { RejectDialog } from "@/components/shared/reject-dialog";
-import { Pencil, Printer } from "lucide-react";
+import { Pencil, Printer, Trash2 } from "lucide-react";
 import {
   submitInwardForApprovalAction,
   approveInwardAction,
   rejectInwardAction,
   receiveInwardAction,
   cancelInwardAction,
+  deleteInwardAction,
 } from "@/lib/actions/stock-inward-actions";
 
 export function InwardStatusActions({
@@ -20,12 +21,15 @@ export function InwardStatusActions({
   canEdit,
   canApprove,
   canPrint,
+  canDelete,
 }: {
   inwardId: string;
   status: "DRAFT" | "PENDING" | "APPROVED" | "RECEIVED" | "CANCELLED";
   canEdit: boolean;
   canApprove: boolean;
   canPrint: boolean;
+  /** STOCK_INWARD_ARCHIVE — permanently delete a draft. */
+  canDelete: boolean;
 }) {
   const router = useRouter();
   const refresh = () => router.refresh();
@@ -87,6 +91,22 @@ export function InwardStatusActions({
           confirmLabel="Mark Received"
           onConfirm={() => receiveInwardAction(inwardId)}
           onSuccess={refresh}
+        />
+      )}
+
+      {status === "DRAFT" && canDelete && (
+        <ConfirmDialog
+          trigger={
+            <Button variant="outline" className="text-destructive hover:text-destructive">
+              <Trash2 className="mr-2 h-4 w-4" /> Delete
+            </Button>
+          }
+          title="Delete this draft inward?"
+          description="The draft, its line items and attachments will be permanently removed. This cannot be undone."
+          confirmLabel="Delete Draft"
+          destructive
+          onConfirm={() => deleteInwardAction(inwardId)}
+          onSuccess={() => router.push("/stock/inward")}
         />
       )}
 
