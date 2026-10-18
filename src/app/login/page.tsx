@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { COMPANY_LOGO_PATH, COMPANY_NAME, COMPANY_NAME_PRIMARY, COMPANY_NAME_SECONDARY } from "@/lib/brand";
 import { LoginForm } from "@/components/auth/login-form";
@@ -58,6 +59,11 @@ export default async function LoginPage({
           </div>
         </div>
         <LoginForm next={next} googleEnabled={isGoogleAuthEnabled()} notice={notice} />
+        <p className="text-center text-xs text-muted-foreground">
+          <Link href="/privacy" className="underline underline-offset-2 hover:text-foreground">
+            Privacy Policy
+          </Link>
+        </p>
         {process.env.NODE_ENV !== "production" && (
           <p className="text-center text-xs text-muted-foreground">
             Development credentials: any seeded user email, password{" "}

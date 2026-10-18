@@ -17,6 +17,9 @@ export const COMPANY_EMAIL = "";
 /** Two-digit GST state code + name, e.g. "24 - Gujarat". */
 export const COMPANY_STATE = "";
 
+/** Contact address shown on the public privacy policy (/privacy). */
+export const PRIVACY_CONTACT_EMAIL = "girgathacorporation@gmail.com";
+
 /** Brand colours taken from the logo. */
 export const BRAND_BROWN = "#4A2A17";
 export const BRAND_GOLD = "#A9824C";
