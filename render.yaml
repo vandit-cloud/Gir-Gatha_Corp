@@ -50,3 +50,13 @@ services:
         sync: false
       - key: STORAGE_FORCE_PATH_STYLE
         value: "true"
+      # Public URL of this service. Google sign-in builds its redirect URI from it,
+      # so it must match the "Authorized redirect URI" in Google Cloud exactly.
+      - key: APP_BASE_URL
+        value: https://food-truck-utgt.onrender.com
+      # Optional "Continue with Google" (Google Cloud → OAuth client, type "Web application",
+      # redirect URI <APP_BASE_URL>/api/auth/google/callback). Leave unset to hide the button.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
