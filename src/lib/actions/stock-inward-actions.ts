@@ -396,10 +396,13 @@ export async function cancelInwardAction(id: string): Promise<ActionResult> {
   }
 }
 
+/** Statuses that never posted stock, so the inward can be removed outright. */
+const DELETABLE_INWARD_STATUSES: InwardStatus[] = [InwardStatus.DRAFT, InwardStatus.PENDING, InwardStatus.CANCELLED];
+
 /**
- * Permanently deletes an inward that is still a DRAFT. Drafts have never been
- * approved or received, so no stock movement, ledger entry or PO receipt points
- * at them. Anything past DRAFT must be cancelled instead, to keep its history.
+ * Permanently deletes a DRAFT, PENDING or CANCELLED inward. None of these were
+ * ever received, so no stock movement, ledger entry or PO receipt points at
+ * them. APPROVED must be cancelled first; RECEIVED needs a stock adjustment.
  * Restricted to Super Admins.
  */
 export async function deleteInwardAction(id: string): Promise<ActionResult> {
@@ -412,14 +415,19 @@ export async function deleteInwardAction(id: string): Promise<ActionResult> {
         where: { id },
         include: { attachments: { select: { id: true, storageKey: true } } },
       });
-      if (inward.status !== InwardStatus.DRAFT) {
-        throw new Error("Only draft inwards can be deleted. Cancel this inward instead.");
+      if (!DELETABLE_INWARD_STATUSES.includes(inward.status)) {
+        throw new Error(
+          inward.status === InwardStatus.RECEIVED
+            ? "Received inwards cannot be deleted — use a stock adjustment to correct stock."
+            : "Only draft, pending or cancelled inwards can be deleted. Cancel this inward first.",
+        );
       }
       const attachmentIds = inward.attachments.map((a) => a.id);
       await tx.documentAccessLog.deleteMany({ where: { attachmentId: { in: attachmentIds } } });
       await tx.attachment.deleteMany({ where: { id: { in: attachmentIds } } });
-      // A draft can carry approvals from an earlier submit → reject round-trip.
       await tx.approval.deleteMany({ where: { inwardFk: id } });
+      // "Pending approval" alerts would otherwise link to a page that no longer exists.
+      await tx.notification.deleteMany({ where: { entityType: "StockInward", entityId: id } });
       await tx.stockInward.delete({ where: { id } }); // line items cascade
       return { inward, storageKeys: inward.attachments.map((a) => a.storageKey) };
     });

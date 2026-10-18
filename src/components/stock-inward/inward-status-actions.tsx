@@ -28,7 +28,7 @@ export function InwardStatusActions({
   canEdit: boolean;
   canApprove: boolean;
   canPrint: boolean;
-  /** Super Admin only — permanently delete a draft. */
+  /** Super Admin only — permanently delete a draft, pending or cancelled inward. */
   canDelete: boolean;
 }) {
   const router = useRouter();
@@ -94,16 +94,16 @@ export function InwardStatusActions({
         />
       )}
 
-      {status === "DRAFT" && canDelete && (
+      {(status === "DRAFT" || status === "PENDING" || status === "CANCELLED") && canDelete && (
         <ConfirmDialog
           trigger={
             <Button variant="outline" className="text-destructive hover:text-destructive">
               <Trash2 className="mr-2 h-4 w-4" /> Delete
             </Button>
           }
-          title="Delete this draft inward?"
-          description="The draft, its line items and attachments will be permanently removed. This cannot be undone."
-          confirmLabel="Delete Draft"
+          title="Delete this inward?"
+          description="This inward, its line items, attachments and approval history will be permanently removed. This cannot be undone."
+          confirmLabel="Delete Inward"
           destructive
           onConfirm={() => deleteInwardAction(inwardId)}
           onSuccess={() => router.push("/stock/inward")}
