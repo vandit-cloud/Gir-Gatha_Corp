@@ -400,10 +400,12 @@ export async function cancelInwardAction(id: string): Promise<ActionResult> {
  * Permanently deletes an inward that is still a DRAFT. Drafts have never been
  * approved or received, so no stock movement, ledger entry or PO receipt points
  * at them. Anything past DRAFT must be cancelled instead, to keep its history.
+ * Restricted to Super Admins.
  */
 export async function deleteInwardAction(id: string): Promise<ActionResult> {
   try {
     const user = await requirePermission("STOCK_INWARD_ARCHIVE");
+    if (user.roleName !== "Super Admin") throw new Error("Only administrators can delete inwards.");
 
     const { inward, storageKeys } = await prisma.$transaction(async (tx) => {
       const inward = await tx.stockInward.findUniqueOrThrow({

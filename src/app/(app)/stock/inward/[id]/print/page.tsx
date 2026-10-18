@@ -29,9 +29,6 @@ export default async function PrintStockInwardPage({
   });
   if (!inward) notFound();
 
-  const totalQty = inward.items.reduce((sum, i) => sum + Number(i.quantity), 0);
-  const totalAmount = inward.items.reduce((sum, i) => sum + (i.total ? Number(i.total) : 0), 0);
-
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-6 print:p-0">
       <style>{`
@@ -53,91 +50,76 @@ export default async function PrintStockInwardPage({
         meta={format(inward.date, "dd MMM yyyy")}
       />
 
-      <section className="grid grid-cols-2 gap-4 text-sm">
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Supplier</p>
-          <p className="font-medium">{inward.supplier?.companyName ?? "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Warehouse</p>
-          <p className="font-medium">{inward.warehouse.name}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Purchase Order</p>
-          <p className="font-medium">{inward.purchaseOrder?.poNumber ?? "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Invoice Number</p>
-          <p className="font-medium">{inward.invoiceNumber ?? "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Vehicle</p>
-          <p className="font-medium">{inward.vehicle?.vehicleNumber ?? "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Driver</p>
-          <p className="font-medium">{inward.driver?.fullName ?? "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Status</p>
-          <p className="font-medium">{inward.status}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Created / Received By</p>
-          <p className="font-medium">{inward.receivedBy.name}</p>
-        </div>
-      </section>
+      <div className="flex items-start gap-6">
+        <section className="grid flex-1 grid-cols-2 gap-4 text-sm">
+          <div>
+            <p className="text-xs uppercase text-muted-foreground">Supplier</p>
+            <p className="font-medium">{inward.supplier?.companyName ?? "—"}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase text-muted-foreground">Warehouse</p>
+            <p className="font-medium">{inward.warehouse.name}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase text-muted-foreground">Purchase Order</p>
+            <p className="font-medium">{inward.purchaseOrder?.poNumber ?? "—"}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase text-muted-foreground">Invoice Number</p>
+            <p className="font-medium">{inward.invoiceNumber ?? "—"}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase text-muted-foreground">Vehicle</p>
+            <p className="font-medium">{inward.vehicle?.vehicleNumber ?? "—"}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase text-muted-foreground">Driver</p>
+            <p className="font-medium">{inward.driver?.fullName ?? "—"}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase text-muted-foreground">Status</p>
+            <p className="font-medium">{inward.status}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase text-muted-foreground">Created / Received By</p>
+            <p className="font-medium">{inward.receivedBy.name}</p>
+          </div>
+        </section>
 
-      <table className="w-full border-collapse text-sm">
+        {/* Left blank for the physical inward stamp at the receiving gate/store. */}
+        <div className="flex h-32 w-40 shrink-0 items-start justify-center border border-neutral-500 pt-2 text-sm font-medium">
+          Inward Stamp
+        </div>
+      </div>
+
+      <table className="w-full border-collapse text-center text-sm">
         <thead>
-          <tr className="border-b text-left">
-            <th className="py-2">#</th>
-            <th className="py-2">Item</th>
-            <th className="py-2">Batch / Serial</th>
-            <th className="py-2 text-right">Qty</th>
-            <th className="py-2">Unit</th>
-            <th className="py-2 text-right">Rate</th>
-            <th className="py-2 text-right">Tax %</th>
-            <th className="py-2 text-right">Total</th>
+          <tr>
+            {["SN", "PO Number", "GRN Number", "Product Code", "Product Desc", "UOM", "Received Qty", "Receiving Date"].map(
+              (h) => (
+                <th key={h} className="border border-neutral-400 px-2 py-2 font-semibold">
+                  {h}
+                </th>
+              ),
+            )}
           </tr>
         </thead>
         <tbody>
           {inward.items.map((line, idx) => (
-            <tr key={line.id} className="border-b">
-              <td className="py-2">{idx + 1}</td>
-              <td className="py-2">
-                {line.item.name}
-                <div className="text-xs text-muted-foreground">{line.item.sku}</div>
+            <tr key={line.id}>
+              <td className="border border-neutral-400 px-2 py-1.5">{idx + 1}</td>
+              <td className="border border-neutral-400 px-2 py-1.5">{inward.purchaseOrder?.poNumber ?? "—"}</td>
+              <td className="border border-neutral-400 px-2 py-1.5">{inward.inwardNumber}</td>
+              <td className="border border-neutral-400 px-2 py-1.5">{line.item.sku}</td>
+              <td className="border border-neutral-400 px-2 py-1.5">{line.item.name}</td>
+              <td className="border border-neutral-400 px-2 py-1.5 uppercase">{line.unit}</td>
+              <td className="border border-neutral-400 px-2 py-1.5 tabular-nums">
+                {Number(line.quantity).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 3 })}
               </td>
-              <td className="py-2">
-                {[line.batchNumber, line.serialNumber].filter(Boolean).join(" / ") || "—"}
-              </td>
-              <td className="py-2 text-right">{Number(line.quantity).toLocaleString()}</td>
-              <td className="py-2">{line.unit}</td>
-              <td className="py-2 text-right">
-                {line.rate != null ? Number(line.rate).toLocaleString() : "—"}
-              </td>
-              <td className="py-2 text-right">
-                {line.taxPercent != null ? Number(line.taxPercent).toLocaleString() : "—"}
-              </td>
-              <td className="py-2 text-right">
-                {line.total != null ? Number(line.total).toLocaleString() : "—"}
-              </td>
+              <td className="border border-neutral-400 px-2 py-1.5">{format(inward.date, "yyyy-MM-dd")}</td>
             </tr>
           ))}
         </tbody>
-        <tfoot>
-          <tr className="font-semibold">
-            <td colSpan={3} className="py-2 text-right">
-              Totals
-            </td>
-            <td className="py-2 text-right">{totalQty.toLocaleString()}</td>
-            <td />
-            <td />
-            <td />
-            <td className="py-2 text-right">{totalAmount.toLocaleString()}</td>
-          </tr>
-        </tfoot>
       </table>
 
       {inward.remarks && (

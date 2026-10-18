@@ -28,7 +28,7 @@ export function InwardStatusActions({
   canEdit: boolean;
   canApprove: boolean;
   canPrint: boolean;
-  /** STOCK_INWARD_ARCHIVE — permanently delete a draft. */
+  /** Super Admin only — permanently delete a draft. */
   canDelete: boolean;
 }) {
   const router = useRouter();
