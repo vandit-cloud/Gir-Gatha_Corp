@@ -13,7 +13,13 @@ import { notifyRoleByName } from "@/lib/services/notifications";
 import { validateUpload, uploadObject, getSignedDownloadUrl } from "@/lib/storage";
 import type { ActionResult } from "@/lib/validators/common";
 import { actionError } from "@/lib/validators/common";
-import { createOutwardSchema, updateOutwardSchema } from "@/lib/validators/stock-outward";
+import {
+  createOutwardSchema,
+  updateOutwardSchema,
+  deliveryAddressSchema,
+  type CreateOutwardInput,
+} from "@/lib/validators/stock-outward";
+import { normalizeAddress } from "@/lib/delivery-address";
 
 const TERMINAL_STATUSES: OutwardStatus[] = [
   OutwardStatus.ISSUED,
@@ -36,6 +42,46 @@ async function loadItemsWithWarehouseStock(tx: Prisma.TransactionClient, itemIds
       { ...item, currentStock: new Prisma.Decimal(warehouseStocks[0]?.quantity ?? 0) },
     ]),
   );
+}
+
+/** Delivery-challan header fields, shared by create and update. Empty inputs are stored as null. */
+function challanFields(data: CreateOutwardInput) {
+  return {
+    billingAddress: data.billingAddress?.trim() || null,
+    orderReference: data.orderReference || null,
+    sealNumber: data.sealNumber || null,
+    location: data.location || null,
+    kitchen: data.kitchen || null,
+    crates: data.crates ?? null,
+    setTemp: data.setTemp || null,
+    displayTemp: data.displayTemp || null,
+    departureTemp: data.departureTemp || null,
+  };
+}
+
+/** Adds an address to the shared saved list (or returns the existing one if it is already there). */
+export async function saveDeliveryAddressAction(
+  input: unknown,
+): Promise<ActionResult<{ id: string; address: string }>> {
+  try {
+    const user = await requirePermission("STOCK_OUTWARD_CREATE");
+    const address = normalizeAddress(deliveryAddressSchema.parse(input).address);
+    const saved = await prisma.deliveryAddress.upsert({
+      where: { address },
+      create: { address },
+      update: {},
+    });
+    await writeAuditLog({
+      userId: user.id,
+      action: "CREATE",
+      entityType: "DeliveryAddress",
+      entityId: saved.id,
+      newValues: { address },
+    });
+    return { ok: true, data: { id: saved.id, address: saved.address } };
+  } catch (error) {
+    return actionError(error);
+  }
 }
 
 export async function createOutwardAction(input: unknown): Promise<ActionResult<{ id: string }>> {
@@ -66,6 +112,8 @@ export async function createOutwardAction(input: unknown): Promise<ActionResult<
           vehicleId: data.vehicleId || null,
           driverId: data.driverId || null,
           destination: data.destination || null,
+          deliveryAddress: data.deliveryAddress?.trim() || null,
+          ...challanFields(data),
           receiver: data.receiver || null,
           purpose: data.purpose || null,
           remarks: data.remarks || null,
@@ -134,6 +182,8 @@ export async function updateOutwardAction(
           vehicleId: data.vehicleId || null,
           driverId: data.driverId || null,
           destination: data.destination || null,
+          deliveryAddress: data.deliveryAddress?.trim() || null,
+          ...challanFields(data),
           receiver: data.receiver || null,
           purpose: data.purpose || null,
           remarks: data.remarks || null,

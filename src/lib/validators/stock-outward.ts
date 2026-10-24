@@ -16,6 +16,20 @@ export const createOutwardSchema = z.object({
   vehicleId: z.string().optional().nullable(),
   driverId: z.string().optional().nullable(),
   destination: z.string().optional(),
+  deliveryAddress: z.string().optional(),
+  billingAddress: z.string().optional(),
+  orderReference: z.string().optional(),
+  sealNumber: z.string().optional(),
+  location: z.string().optional(),
+  kitchen: z.string().optional(),
+  // Blank input means "not filled in" rather than zero crates.
+  crates: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : v),
+    z.coerce.number().int("Crates must be a whole number").min(0, "Crates cannot be negative").max(100000, "Crates looks too large").optional(),
+  ),
+  setTemp: z.string().optional(),
+  displayTemp: z.string().optional(),
+  departureTemp: z.string().optional(),
   receiver: z.string().optional(),
   purpose: z.string().optional(),
   remarks: z.string().optional(),
@@ -27,3 +41,7 @@ export type CreateOutwardInput = z.infer<typeof createOutwardSchema>;
 
 export const updateOutwardSchema = createOutwardSchema;
 export type UpdateOutwardInput = z.infer<typeof updateOutwardSchema>;
+
+export const deliveryAddressSchema = z.object({
+  address: z.string().trim().min(1, "Address is required").max(500, "Address is too long"),
+});

@@ -25,7 +25,7 @@ export default async function EditStockOutwardPage({
   }
 
   const lineItemIds = outward.items.map((line) => line.itemId);
-  const [warehouses, items, vehicles, drivers] = await Promise.all([
+  const [warehouses, items, vehicles, drivers, savedAddresses] = await Promise.all([
     // Keep the draft's current warehouse/items selectable even if since deactivated.
     prisma.warehouse.findMany({
       where: { OR: [{ status: "ACTIVE" }, { id: outward.warehouseId }] },
@@ -44,6 +44,7 @@ export default async function EditStockOutwardPage({
     }),
     prisma.vehicle.findMany({ orderBy: { vehicleNumber: "asc" } }),
     prisma.driver.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" } }),
+    prisma.deliveryAddress.findMany({ orderBy: { address: "asc" }, select: { id: true, address: true } }),
   ]);
 
   return (
@@ -62,6 +63,7 @@ export default async function EditStockOutwardPage({
         }))}
         vehicles={vehicles.map((v) => ({ id: v.id, vehicleNumber: v.vehicleNumber }))}
         drivers={drivers.map((d) => ({ id: d.id, fullName: d.fullName }))}
+        savedAddresses={savedAddresses}
         defaultValues={{
           date: outward.date.toISOString().slice(0, 10),
           department: outward.department ?? "",
@@ -70,6 +72,16 @@ export default async function EditStockOutwardPage({
           vehicleId: outward.vehicleId,
           driverId: outward.driverId,
           destination: outward.destination ?? "",
+          deliveryAddress: outward.deliveryAddress ?? "",
+          billingAddress: outward.billingAddress ?? "",
+          orderReference: outward.orderReference ?? "",
+          sealNumber: outward.sealNumber ?? "",
+          location: outward.location ?? "",
+          kitchen: outward.kitchen ?? "",
+          crates: outward.crates ?? undefined,
+          setTemp: outward.setTemp ?? "",
+          displayTemp: outward.displayTemp ?? "",
+          departureTemp: outward.departureTemp ?? "",
           receiver: outward.receiver ?? "",
           purpose: outward.purpose ?? "",
           remarks: outward.remarks ?? "",

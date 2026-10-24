@@ -8,7 +8,7 @@ export const metadata = { title: "New Stock Outward" };
 export default async function NewStockOutwardPage() {
   await requirePermission("STOCK_OUTWARD_CREATE");
 
-  const [warehouses, items, vehicles, drivers] = await Promise.all([
+  const [warehouses, items, vehicles, drivers, savedAddresses] = await Promise.all([
     prisma.warehouse.findMany({ where: { status: "ACTIVE" }, orderBy: { name: "asc" } }),
     prisma.item.findMany({
       where: { isActive: true },
@@ -23,6 +23,7 @@ export default async function NewStockOutwardPage() {
     }),
     prisma.vehicle.findMany({ orderBy: { vehicleNumber: "asc" } }),
     prisma.driver.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" } }),
+    prisma.deliveryAddress.findMany({ orderBy: { address: "asc" }, select: { id: true, address: true } }),
   ]);
 
   return (
@@ -42,6 +43,7 @@ export default async function NewStockOutwardPage() {
         }))}
         vehicles={vehicles.map((v) => ({ id: v.id, vehicleNumber: v.vehicleNumber }))}
         drivers={drivers.map((d) => ({ id: d.id, fullName: d.fullName }))}
+        savedAddresses={savedAddresses}
       />
     </div>
   );

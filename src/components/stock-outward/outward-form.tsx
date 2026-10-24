@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, useFieldArray, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
+import { BookmarkPlus, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,7 +31,11 @@ import {
   createOutwardSchema,
   type CreateOutwardInput,
 } from "@/lib/validators/stock-outward";
-import { createOutwardAction, updateOutwardAction } from "@/lib/actions/stock-outward-actions";
+import {
+  createOutwardAction,
+  updateOutwardAction,
+  saveDeliveryAddressAction,
+} from "@/lib/actions/stock-outward-actions";
 
 type WarehouseOption = { id: string; name: string };
 type ItemOption = {
@@ -44,8 +48,12 @@ type ItemOption = {
 };
 type VehicleOption = { id: string; vehicleNumber: string };
 type DriverOption = { id: string; fullName: string };
+type AddressOption = { id: string; address: string };
+type AddressFieldName = "billingAddress" | "deliveryAddress";
 
 const NONE = "__none__";
+/** Outward lines are counted in crates unless the user picks another unit for the line. */
+const DEFAULT_OUTWARD_UNIT = "CRATES";
 
 type OutwardFormInput = z.input<typeof createOutwardSchema>;
 
@@ -53,7 +61,7 @@ function emptyLine() {
   return {
     itemId: "",
     requestedQty: 0,
-    unit: "",
+    unit: DEFAULT_OUTWARD_UNIT,
     batchNumber: "",
     serialNumber: "",
   };
@@ -64,6 +72,7 @@ export function OutwardForm({
   items,
   vehicles,
   drivers,
+  savedAddresses,
   mode = "create",
   outwardId,
   defaultValues,
@@ -72,12 +81,18 @@ export function OutwardForm({
   items: ItemOption[];
   vehicles: VehicleOption[];
   drivers: DriverOption[];
+  savedAddresses: AddressOption[];
   mode?: "create" | "edit";
   outwardId?: string;
   defaultValues?: CreateOutwardInput;
 }) {
   const router = useRouter();
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  // Crates first, then every unit used by the item master (KG, PCS, ...), upper-cased and de-duplicated.
+  const unitOptions = useMemo(
+    () => [...new Set([DEFAULT_OUTWARD_UNIT, ...items.map((i) => i.unit.trim().toUpperCase()).filter(Boolean)])],
+    [items],
+  );
 
   const {
     register,
@@ -96,6 +111,16 @@ export function OutwardForm({
       vehicleId: null,
       driverId: null,
       destination: "",
+      deliveryAddress: "",
+      billingAddress: "",
+      orderReference: "",
+      sealNumber: "",
+      location: "",
+      kitchen: "",
+      crates: undefined,
+      setTemp: "",
+      displayTemp: "",
+      departureTemp: "",
       receiver: "",
       purpose: "",
       remarks: "",
@@ -106,13 +131,79 @@ export function OutwardForm({
   const { fields, append, remove } = useFieldArray({ control, name: "items" });
   const watchedItems = watch("items");
   const selectedWarehouseId = watch("warehouseId");
+  const [billingAddress, deliveryAddress] = watch(["billingAddress", "deliveryAddress"]);
+  const watchedAddresses: Record<AddressFieldName, string | undefined> = { billingAddress, deliveryAddress };
+  const [addresses, setAddresses] = useState(savedAddresses);
+  const [savingAddress, startSavingAddress] = useTransition();
+
+  function saveAddress(field: AddressFieldName, address: string) {
+    startSavingAddress(async () => {
+      const result = await saveDeliveryAddressAction({ address });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      const saved = result.data;
+      setValue(field, saved.address);
+      setAddresses((prev) =>
+        prev.some((a) => a.id === saved.id)
+          ? prev
+          : [...prev, saved].sort((a, b) => a.address.localeCompare(b.address)),
+      );
+      toast.success("Address added to the saved list.");
+    });
+  }
+
+  /** Saved-address dropdown that fills an editable textarea, with a button to add the typed text to the list. */
+  function renderAddressField(field: AddressFieldName, label: string) {
+    const value = watchedAddresses[field] ?? "";
+    const isSaved = addresses.some((a) => a.address === value.trim());
+    return (
+      <Field>
+        <FieldLabel htmlFor={field}>{label}</FieldLabel>
+        <Select
+          // Reset to the placeholder after each pick so the same address can be chosen again.
+          value=""
+          onValueChange={(id) => {
+            const picked = addresses.find((a) => a.id === id);
+            if (picked) setValue(field, picked.address, { shouldDirty: true });
+          }}
+        >
+          <SelectTrigger className="w-full">
+            <SelectValue placeholder={addresses.length ? "Pick a saved address…" : "No saved addresses yet"} />
+          </SelectTrigger>
+          <SelectContent>
+            {addresses.map((a) => (
+              <SelectItem key={a.id} value={a.id}>
+                <span className="truncate">{a.address.replace(/\s*\n\s*/g, ", ")}</span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Textarea
+          id={field}
+          rows={4}
+          placeholder="Name on the first line, then the address (and GSTIN)"
+          {...register(field)}
+        />
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={savingAddress || !value.trim() || isSaved}
+            onClick={() => saveAddress(field, value)}
+          >
+            <BookmarkPlus className="mr-2 h-4 w-4" />
+            {isSaved ? "Saved in list" : savingAddress ? "Saving..." : "Save to address list"}
+          </Button>
+        </div>
+      </Field>
+    );
+  }
 
   function handleItemChange(index: number, itemId: string) {
     setValue(`items.${index}.itemId`, itemId);
-    const item = itemMap.get(itemId);
-    if (item) {
-      setValue(`items.${index}.unit`, item.unit);
-    }
   }
 
   async function onSubmit(data: CreateOutwardInput) {
@@ -249,6 +340,53 @@ export function OutwardForm({
       </Card>
 
       <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Delivery Challan Details</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            {renderAddressField("billingAddress", "Billing Address")}
+            {renderAddressField("deliveryAddress", "Delivery Address")}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Field>
+              <FieldLabel htmlFor="orderReference">Order ID</FieldLabel>
+              <Input id="orderReference" {...register("orderReference")} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="sealNumber">Seal No</FieldLabel>
+              <Input id="sealNumber" {...register("sealNumber")} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="location">Location</FieldLabel>
+              <Input id="location" {...register("location")} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="kitchen">Kitchen</FieldLabel>
+              <Input id="kitchen" {...register("kitchen")} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="crates">Crates</FieldLabel>
+              <Input id="crates" type="number" min="0" step="1" {...register("crates")} />
+              <FieldError errors={[errors.crates]} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="setTemp">Set Temp</FieldLabel>
+              <Input id="setTemp" placeholder="e.g. 8°C" {...register("setTemp")} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="displayTemp">Display Temp</FieldLabel>
+              <Input id="displayTemp" placeholder="Leave blank to hand-write" {...register("displayTemp")} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="departureTemp">Departure Temp</FieldLabel>
+              <Input id="departureTemp" placeholder="Leave blank to hand-write" {...register("departureTemp")} />
+            </Field>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">Line Items</CardTitle>
           <Button type="button" variant="outline" size="sm" onClick={() => append(emptyLine())}>
@@ -266,7 +404,7 @@ export function OutwardForm({
                   <TableHead className="min-w-[220px]">Item *</TableHead>
                   <TableHead className="w-32">Available Qty</TableHead>
                   <TableHead className="w-28">Requested Qty *</TableHead>
-                  <TableHead className="w-24">Unit</TableHead>
+                  <TableHead className="w-32">Unit</TableHead>
                   <TableHead className="w-32">Batch #</TableHead>
                   <TableHead className="w-32">Serial #</TableHead>
                   <TableHead className="w-10" />
@@ -301,7 +439,7 @@ export function OutwardForm({
                         <FieldError errors={[errors.items?.[index]?.itemId]} />
                       </TableCell>
                       <TableCell className="tabular-nums text-muted-foreground">
-                        {selectedItem && selectedWarehouseId ? available.toLocaleString() : "—"}
+                        {selectedItem && selectedWarehouseId ? `${available.toLocaleString()} ${selectedItem.unit}` : "—"}
                       </TableCell>
                       <TableCell>
                         <Input
@@ -316,7 +454,25 @@ export function OutwardForm({
                         )}
                       </TableCell>
                       <TableCell>
-                        <Input {...register(`items.${index}.unit`)} readOnly className="bg-muted" />
+                        <Controller
+                          control={control}
+                          name={`items.${index}.unit`}
+                          render={({ field }) => (
+                            <Select value={field.value} onValueChange={field.onChange}>
+                              <SelectTrigger className="w-full">
+                                <SelectValue placeholder="Unit" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {/* Keep a saved unit selectable even if no item uses it any more. */}
+                                {[...new Set([...unitOptions, field.value].filter(Boolean))].map((u) => (
+                                  <SelectItem key={u} value={u}>
+                                    {u}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          )}
+                        />
                       </TableCell>
                       <TableCell>
                         <Input {...register(`items.${index}.batchNumber`)} />

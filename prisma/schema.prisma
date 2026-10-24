@@ -413,28 +413,42 @@ enum OutwardStatus {
 }
 
 model StockOutward {
-  id            String        @id @default(cuid())
-  outwardNumber String        @unique
-  date          DateTime
-  department    String?
-  project       String?
-  requestedById String
-  requestedBy   User          @relation("OutwardRequestedBy", fields: [requestedById], references: [id])
-  approvedById  String?
-  approvedBy    User?         @relation("OutwardApprovedBy", fields: [approvedById], references: [id])
-  warehouseId   String
-  warehouse     Warehouse     @relation(fields: [warehouseId], references: [id])
-  vehicleId     String?
-  vehicle       Vehicle?      @relation(fields: [vehicleId], references: [id])
-  driverId      String?
-  driver        Driver?       @relation(fields: [driverId], references: [id])
-  destination   String?
-  receiver      String?
-  purpose       String?
-  remarks       String?
-  status        OutwardStatus @default(DRAFT)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  id              String        @id @default(cuid())
+  outwardNumber   String        @unique
+  date            DateTime
+  department      String?
+  project         String?
+  requestedById   String
+  requestedBy     User          @relation("OutwardRequestedBy", fields: [requestedById], references: [id])
+  approvedById    String?
+  approvedBy      User?         @relation("OutwardApprovedBy", fields: [approvedById], references: [id])
+  warehouseId     String
+  warehouse       Warehouse     @relation(fields: [warehouseId], references: [id])
+  vehicleId       String?
+  vehicle         Vehicle?      @relation(fields: [vehicleId], references: [id])
+  driverId        String?
+  driver          Driver?       @relation(fields: [driverId], references: [id])
+  destination     String?
+  /// Delivery address text copied onto this slip (picked from DeliveryAddress or typed), so later edits to the saved list don't change old prints.
+  deliveryAddress String?
+  /// Bill-to name + address (+ GSTIN) for the delivery challan; same saved list as deliveryAddress.
+  billingAddress  String?
+  /// Customer's order reference printed as "Order ID" on the challan.
+  orderReference  String?
+  sealNumber      String?
+  /// Customer-side location / kitchen the goods are for (challan header row).
+  location        String?
+  kitchen         String?
+  crates          Int?
+  setTemp         String?
+  displayTemp     String?
+  departureTemp   String?
+  receiver        String?
+  purpose         String?
+  remarks         String?
+  status          OutwardStatus @default(DRAFT)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
   items       StockOutwardItem[]
   attachments Attachment[]       @relation("OutwardAttachments")
@@ -442,6 +456,13 @@ model StockOutward {
 
   @@index([status])
   @@index([date])
+}
+
+/// Shared list of saved ship-to addresses offered on the stock outward form.
+model DeliveryAddress {
+  id        String   @id @default(cuid())
+  address   String   @unique
+  createdAt DateTime @default(now())
 }
 
 model StockOutwardItem {
@@ -1696,9 +1717,9 @@ model Shift {
   status       ShiftStatus @default(ACTIVE)
   createdAt    DateTime    @default(now())
 
-  employees   Employee[]
-  labourers   Labour[]
-  handovers   ShiftHandover[]
+  employees Employee[]
+  labourers Labour[]
+  handovers ShiftHandover[]
 
   @@index([status])
   @@index([date])
@@ -1795,7 +1816,7 @@ model Labour {
   createdAt  DateTime     @default(now())
   updatedAt  DateTime     @updatedAt
 
-  salaries    Salary[]
+  salaries Salary[]
 
   @@index([status])
 }

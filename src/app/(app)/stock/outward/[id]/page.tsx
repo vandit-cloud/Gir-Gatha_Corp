@@ -78,6 +78,20 @@ export default async function StockOutwardDetailPage({
           <Detail label="Project">{outward.project ?? "—"}</Detail>
           <Detail label="Warehouse">{outward.warehouse.name}</Detail>
           <Detail label="Destination">{outward.destination ?? "—"}</Detail>
+          <Detail label="Order ID">{outward.orderReference ?? "—"}</Detail>
+          <Detail label="Seal No">{outward.sealNumber ?? "—"}</Detail>
+          <Detail label="Location / Kitchen">
+            {[outward.location, outward.kitchen].filter(Boolean).join(" / ") || "—"}
+          </Detail>
+          <Detail label="Crates / Set Temp">
+            {[outward.crates?.toString(), outward.setTemp].filter(Boolean).join(" / ") || "—"}
+          </Detail>
+          <Detail label="Billing Address" className="sm:col-span-2">
+            <span className="whitespace-pre-line">{outward.billingAddress ?? "—"}</span>
+          </Detail>
+          <Detail label="Delivery Address" className="sm:col-span-2">
+            <span className="whitespace-pre-line">{outward.deliveryAddress ?? "—"}</span>
+          </Detail>
           <Detail label="Receiver">{outward.receiver ?? "—"}</Detail>
           <Detail label="Purpose">{outward.purpose ?? "—"}</Detail>
           <Detail label="Vehicle">{outward.vehicle?.vehicleNumber ?? "—"}</Detail>

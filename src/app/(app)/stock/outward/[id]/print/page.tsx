@@ -1,11 +1,20 @@
 import { notFound } from "next/navigation";
 import { format } from "date-fns";
 import { requirePermission } from "@/lib/auth/guard";
-import { CompanyLetterhead } from "@/components/shared/company-brand";
 import { prisma } from "@/lib/prisma";
 import { PrintButton } from "@/components/shared/print-button";
+import {
+  CHALLAN_ACKNOWLEDGMENT_TITLE,
+  CHALLAN_STAMP_BOXES,
+  COMPANY_ADDRESS,
+  COMPANY_GSTIN,
+  COMPANY_NAME,
+} from "@/lib/brand";
 
-export const metadata = { title: "Print Stock Outward" };
+export const metadata = { title: "Print Delivery Challan" };
+
+// Every box on the challan uses the same dark rule so it photocopies cleanly.
+const cell = "border border-neutral-800";
 
 export default async function PrintStockOutwardPage({
   params,
@@ -18,23 +27,38 @@ export default async function PrintStockOutwardPage({
   const outward = await prisma.stockOutward.findUnique({
     where: { id },
     include: {
-      warehouse: true,
       vehicle: true,
       driver: true,
-      requestedBy: true,
-      approvedBy: true,
       items: { include: { item: true }, orderBy: { id: "asc" } },
     },
   });
   if (!outward) notFound();
 
   const totalQty = outward.items.reduce((sum, i) => sum + Number(i.requestedQty), 0);
+  const qty = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+
+  const challanDetails: [string, string | null | undefined][] = [
+    ["Challan No", outward.outwardNumber],
+    ["Order ID", outward.orderReference],
+    ["Date", format(outward.date, "dd MMM yyyy")],
+    ["Vehicle No", outward.vehicle?.vehicleNumber],
+    ["Driver / Mobile", outward.driver ? `${outward.driver.fullName} / ${outward.driver.mobile}` : null],
+    ["Seal No", outward.sealNumber],
+  ];
+  const conditions: [string, string | null | undefined][] = [
+    ["Location", outward.location],
+    ["Kitchen", outward.kitchen],
+    ["Crates", outward.crates?.toString()],
+    ["Display Temp", outward.displayTemp],
+    ["Set Temp", outward.setTemp],
+    ["Departure Temp", outward.departureTemp],
+  ];
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6 print:p-0">
+    <div className="mx-auto max-w-4xl space-y-4 p-6 text-[13px] text-black print:p-0">
       <style>{`
         @media print {
-          @page { margin: 14mm; }
+          @page { size: A4; margin: 10mm; }
           .no-print { display: none !important; }
           aside, header { display: none !important; }
           main { padding: 0 !important; }
@@ -45,103 +69,149 @@ export default async function PrintStockOutwardPage({
         <PrintButton />
       </div>
 
-      <CompanyLetterhead
-        title="Stock Outward Slip"
-        documentNumber={outward.outwardNumber}
-        meta={format(outward.date, "dd MMM yyyy")}
-      />
+      <div className="text-center">
+        <p className="text-right text-[10px] font-semibold uppercase tracking-wider">Original Copy</p>
+        <p className="text-lg font-bold uppercase">{COMPANY_NAME}</p>
+        {COMPANY_ADDRESS && <p className="text-xs uppercase">{COMPANY_ADDRESS}</p>}
+        {COMPANY_GSTIN && <p className="text-[11px]">GSTIN : {COMPANY_GSTIN}</p>}
+      </div>
 
-      <section className="grid grid-cols-2 gap-4 text-sm">
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Warehouse</p>
-          <p className="font-medium">{outward.warehouse.name}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Status</p>
-          <p className="font-medium">{outward.status}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Department / Project</p>
-          <p className="font-medium">{[outward.department, outward.project].filter(Boolean).join(" / ") || "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Purpose</p>
-          <p className="font-medium">{outward.purpose ?? "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Destination</p>
-          <p className="font-medium">{outward.destination ?? "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Receiver</p>
-          <p className="font-medium">{outward.receiver ?? "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Vehicle</p>
-          <p className="font-medium">{outward.vehicle?.vehicleNumber ?? "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Driver</p>
-          <p className="font-medium">{outward.driver?.fullName ?? "—"}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Requested By</p>
-          <p className="font-medium">{outward.requestedBy.name}</p>
-        </div>
-        <div>
-          <p className="text-xs uppercase text-muted-foreground">Approved By</p>
-          <p className="font-medium">{outward.approvedBy?.name ?? "—"}</p>
-        </div>
-      </section>
+      <div className={`${cell} py-2 text-center font-serif text-base font-bold uppercase tracking-wide`}>
+        Delivery Challan
+      </div>
 
-      <table className="w-full border-collapse text-sm">
+      <div className="grid grid-cols-[1fr_auto] items-start gap-8">
+        <div className={cell}>
+          <p className={`${cell} border-x-0 border-t-0 px-3 py-1 text-xs font-semibold uppercase`}>Buyer Details</p>
+          <div className="space-y-3 px-3 py-2">
+            <AddressBlock label="Billing Address" address={outward.billingAddress} />
+            <AddressBlock label="Delivery Address" address={outward.deliveryAddress} />
+          </div>
+        </div>
+
+        <table className={`${cell} w-80 border-collapse`}>
+          <thead>
+            <tr>
+              <th colSpan={2} className={`${cell} px-3 py-1 text-left text-xs font-semibold uppercase`}>
+                Challan Details
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {challanDetails.map(([label, value]) => (
+              <tr key={label}>
+                <td className={`${cell} px-3 py-1 text-xs font-semibold`}>{label}</td>
+                <td className={`${cell} px-3 py-1 text-xs`}>{value || ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className={`${cell} grid grid-cols-6`}>
+        {conditions.map(([label, value]) => (
+          <div key={label} className="border-r border-neutral-800 px-3 py-1.5 text-xs last:border-r-0">
+            <p className="font-medium">{label}</p>
+            {/* Empty values leave a short rule to write on. */}
+            {value ? <p className="uppercase">{value}</p> : <p className="mt-3 w-16 border-b border-neutral-500" />}
+          </div>
+        ))}
+      </div>
+
+      {/* Fixed layout so Item gets the wide column (as on the client's challan) whatever the cell contents. */}
+      <table className={`${cell} w-full table-fixed border-collapse`}>
         <thead>
-          <tr className="border-b text-left">
-            <th className="py-2">#</th>
-            <th className="py-2">Item</th>
-            <th className="py-2">Batch / Serial</th>
-            <th className="py-2 text-right">Qty</th>
-            <th className="py-2">Unit</th>
+          <tr>
+            {(
+              [
+                ["Sr", "5%"],
+                ["Product Code", "12%"],
+                ["Item", "31%"],
+                ["UOM", "9%"],
+                ["Qty Supplied", "12%"],
+                ["Qty Rejected", "12%"],
+                ["Remarks", "19%"],
+              ] as const
+            ).map(([h, width]) => (
+              <th key={h} style={{ width }} className={`${cell} px-2 py-1.5 text-center font-semibold`}>
+                {h}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
           {outward.items.map((line, idx) => (
-            <tr key={line.id} className="border-b">
-              <td className="py-2">{idx + 1}</td>
-              <td className="py-2">
-                {line.item.name}
-                <div className="text-xs text-muted-foreground">{line.item.sku}</div>
-              </td>
-              <td className="py-2">
-                {[line.batchNumber, line.serialNumber].filter(Boolean).join(" / ") || "—"}
-              </td>
-              <td className="py-2 text-right">{Number(line.requestedQty).toLocaleString()}</td>
-              <td className="py-2">{line.unit}</td>
+            <tr key={line.id}>
+              <td className={`${cell} px-2 py-1 text-center`}>{idx + 1}</td>
+              <td className={`${cell} px-2 py-1 font-medium`}>{line.item.sku}</td>
+              <td className={`${cell} px-2 py-1 font-medium`}>{line.item.name}</td>
+              <td className={`${cell} px-2 py-1 text-center uppercase`}>{line.unit}</td>
+              <td className={`${cell} px-2 py-1 text-right font-medium tabular-nums`}>{qty(Number(line.requestedQty))}</td>
+              <td className={`${cell} px-2 py-1`} />
+              <td className={`${cell} px-2 py-1`} />
             </tr>
           ))}
         </tbody>
         <tfoot>
-          <tr className="font-semibold">
-            <td colSpan={3} className="py-2 text-right">
+          <tr className="font-bold">
+            <td colSpan={4} className={`${cell} px-2 py-1.5 text-center`}>
               Total
             </td>
-            <td className="py-2 text-right">{totalQty.toLocaleString()}</td>
-            <td />
+            <td className={`${cell} px-2 py-1.5 text-right tabular-nums`}>{qty(totalQty)}</td>
+            <td className={cell} />
+            <td className={cell} />
           </tr>
         </tfoot>
       </table>
 
-      {outward.remarks && (
-        <div className="text-sm">
-          <p className="text-xs uppercase text-muted-foreground">Remarks</p>
-          <p>{outward.remarks}</p>
+      <div className={`${cell} grid grid-cols-[1.6fr_1fr_1.2fr]`}>
+        <table className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th colSpan={2} className="border-b border-neutral-800 px-2 py-1 text-center font-medium uppercase">
+                {CHALLAN_ACKNOWLEDGMENT_TITLE}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="[&>tr:last-child>td]:border-b-0">
+            {["Receiver Name:", "EC / EP No:", "Mob No:", "Receiving Time Temp:"].map((label) => (
+              <tr key={label}>
+                <td className="w-1/2 border-b border-r border-neutral-800 px-2 py-1.5 font-semibold uppercase">
+                  {label}
+                </td>
+                <td className="border-b border-neutral-800" />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="flex items-end justify-center border-x border-neutral-800 pb-1.5">Sign / Stamp</div>
+        <div className="flex flex-col justify-between px-3 py-1.5 text-center">
+          <p>For {COMPANY_NAME}</p>
+          <p>Authorised Signatory</p>
         </div>
-      )}
-
-      <div className="mt-16 grid grid-cols-2 gap-8 pt-8 text-sm">
-        <div className="border-t pt-2">Issued By</div>
-        <div className="border-t pt-2">Received By</div>
       </div>
+
+      <div className={`${cell} grid h-56 grid-cols-2`}>
+        {CHALLAN_STAMP_BOXES.map((label) => (
+          <div key={label} className="border-r border-neutral-800 pt-1 text-center last:border-r-0">
+            {label}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** "Label: <name>" on the first line (bold), then the rest of the address as typed. */
+function AddressBlock({ label, address }: { label: string; address: string | null }) {
+  const [name, ...rest] = (address ?? "").split("\n");
+  return (
+    <div className="text-xs">
+      <p>
+        <span className="font-semibold">{label} : </span>
+        <span className="font-semibold">{name}</span>
+      </p>
+      {rest.length > 0 && <p className="whitespace-pre-line">{rest.join("\n")}</p>}
     </div>
   );
 }
