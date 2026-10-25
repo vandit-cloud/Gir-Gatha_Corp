@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { RejectDialog } from "@/components/shared/reject-dialog";
-import { Pencil, Printer } from "lucide-react";
+import { Pencil, Printer, Trash2 } from "lucide-react";
 import {
   submitOutwardForApprovalAction,
   approveOutwardAction,
   rejectOutwardAction,
   issueOutwardAction,
   cancelOutwardAction,
+  deleteOutwardAction,
 } from "@/lib/actions/stock-outward-actions";
 
 type OutwardStatusValue =
@@ -28,12 +29,15 @@ export function OutwardStatusActions({
   canEdit,
   canApprove,
   canPrint,
+  canDelete,
 }: {
   outwardId: string;
   status: OutwardStatusValue;
   canEdit: boolean;
   canApprove: boolean;
   canPrint: boolean;
+  /** Super Admin only — permanently delete an outward that never issued stock. */
+  canDelete: boolean;
 }) {
   const router = useRouter();
   const refresh = () => router.refresh();
@@ -95,6 +99,22 @@ export function OutwardStatusActions({
           confirmLabel="Issue Stock"
           onConfirm={() => issueOutwardAction(outwardId)}
           onSuccess={refresh}
+        />
+      )}
+
+      {status !== "APPROVED" && status !== "ISSUED" && canDelete && (
+        <ConfirmDialog
+          trigger={
+            <Button variant="outline" className="text-destructive hover:text-destructive">
+              <Trash2 className="mr-2 h-4 w-4" /> Delete
+            </Button>
+          }
+          title="Delete this outward request?"
+          description="This outward, its line items, attachments and approval history will be permanently removed. This cannot be undone."
+          confirmLabel="Delete Outward"
+          destructive
+          onConfirm={() => deleteOutwardAction(outwardId)}
+          onSuccess={() => router.push("/stock/outward")}
         />
       )}
 

@@ -48,6 +48,7 @@ export default async function StockOutwardDetailPage({
   const canEdit = hasPermission(user, "STOCK_OUTWARD_EDIT");
   const canApprove = hasPermission(user, "STOCK_OUTWARD_APPROVE");
   const canPrint = hasPermission(user, "STOCK_OUTWARD_PRINT");
+  const canDelete = user.roleName === "Super Admin" && hasPermission(user, "STOCK_OUTWARD_ARCHIVE");
 
   return (
     <div className="space-y-6">
@@ -61,6 +62,7 @@ export default async function StockOutwardDetailPage({
             canEdit={canEdit}
             canApprove={canApprove}
             canPrint={canPrint}
+            canDelete={canDelete}
           />
         }
       />

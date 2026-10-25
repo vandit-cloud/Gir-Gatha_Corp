@@ -5,12 +5,12 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth/guard";
 import { writeAuditLog } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
-import { nextDocumentNumber } from "@/lib/numbering";
+import { nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
 import { applyStockMovement } from "@/lib/services/inventory";
 import { assertOutwardQtyAvailable } from "@/lib/services/stock-reservation";
 import { assertSeparateApprover } from "@/lib/services/approval-policy";
 import { notifyRoleByName } from "@/lib/services/notifications";
-import { validateUpload, uploadObject, getSignedDownloadUrl } from "@/lib/storage";
+import { validateUpload, uploadObject, getSignedDownloadUrl, deleteObject } from "@/lib/storage";
 import type { ActionResult } from "@/lib/validators/common";
 import { actionError } from "@/lib/validators/common";
 import {
@@ -431,6 +431,67 @@ export async function cancelOutwardAction(id: string): Promise<ActionResult> {
     });
     revalidatePath(`/stock/outward/${id}`);
     revalidatePath("/stock/outward");
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/** Statuses that never posted stock, so the outward can be removed outright. */
+const DELETABLE_OUTWARD_STATUSES: OutwardStatus[] = [
+  OutwardStatus.DRAFT,
+  OutwardStatus.PENDING_APPROVAL,
+  OutwardStatus.REJECTED,
+  OutwardStatus.CANCELLED,
+];
+
+/**
+ * Permanently deletes an outward that never issued stock. APPROVED must be
+ * cancelled first; ISSUED needs a stock adjustment. Restricted to Super Admins.
+ */
+export async function deleteOutwardAction(id: string): Promise<ActionResult> {
+  try {
+    const user = await requirePermission("STOCK_OUTWARD_ARCHIVE");
+    if (user.roleName !== "Super Admin") throw new Error("Only administrators can delete outwards.");
+
+    const { outward, storageKeys } = await prisma.$transaction(async (tx) => {
+      const outward = await tx.stockOutward.findUniqueOrThrow({
+        where: { id },
+        include: { attachments: { select: { id: true, storageKey: true } } },
+      });
+      if (!DELETABLE_OUTWARD_STATUSES.includes(outward.status)) {
+        throw new Error(
+          outward.status === OutwardStatus.ISSUED
+            ? "Issued outwards cannot be deleted — use a stock adjustment to correct stock."
+            : "Approved outwards must be cancelled before they can be deleted.",
+        );
+      }
+      const attachmentIds = outward.attachments.map((a) => a.id);
+      await tx.documentAccessLog.deleteMany({ where: { attachmentId: { in: attachmentIds } } });
+      await tx.attachment.deleteMany({ where: { id: { in: attachmentIds } } });
+      await tx.approval.deleteMany({ where: { outwardFk: id } });
+      // "Pending approval" alerts would otherwise link to a page that no longer exists.
+      await tx.notification.deleteMany({ where: { entityType: "StockOutward", entityId: id } });
+      await tx.stockOutward.delete({ where: { id } }); // line items cascade
+      // Deleting the newest outward gives its number back, so numbering stays gap-free.
+      await releaseDocumentNumber(tx, "STOCK_OUTWARD", outward.outwardNumber);
+      return { outward, storageKeys: outward.attachments.map((a) => a.storageKey) };
+    });
+
+    // Files go after the commit; a failed file delete only leaves an orphan in the bucket.
+    for (const key of storageKeys) {
+      await deleteObject(key).catch((error) => console.error("Failed to delete outward attachment file:", key, error));
+    }
+
+    await writeAuditLog({
+      userId: user.id,
+      action: "ARCHIVE",
+      entityType: "StockOutward",
+      entityId: id,
+      oldValues: { outwardNumber: outward.outwardNumber, status: outward.status, deleted: true },
+    });
+    revalidatePath("/stock/outward");
+    revalidatePath("/dashboard");
     return { ok: true, data: undefined };
   } catch (error) {
     return actionError(error);
