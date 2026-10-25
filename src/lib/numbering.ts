@@ -38,3 +38,22 @@ export async function nextDocumentNumber(tx: Tx, doc: NumberingDoc): Promise<str
   const padded = String(sequence.lastValue).padStart(6, "0");
   return `${PREFIXES[doc]}-${year}-${padded}`;
 }
+
+/**
+ * Hands a deleted document's number back to the sequence, but only if it is the
+ * most recently issued one — so the next document reuses it and no gap appears.
+ * Older numbers are never reused, since a printed copy may still be in circulation.
+ * Call inside the same transaction as the delete. Returns true if released.
+ */
+export async function releaseDocumentNumber(tx: Tx, doc: NumberingDoc, number: string): Promise<boolean> {
+  const match = new RegExp(`^${PREFIXES[doc]}-(\\d{4})-(\\d+)$`).exec(number);
+  if (!match) return false;
+  const [, year, seq] = match;
+
+  // Conditional decrement: a no-op if a newer number was issued in the meantime.
+  const { count } = await tx.numberSequence.updateMany({
+    where: { key: `${doc}-${year}`, lastValue: Number(seq) },
+    data: { lastValue: { decrement: 1 } },
+  });
+  return count > 0;
+}

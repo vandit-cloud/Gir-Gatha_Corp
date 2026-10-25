@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth/guard";
 import { writeAuditLog } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
-import { nextDocumentNumber } from "@/lib/numbering";
+import { nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
 import { applyStockMovement } from "@/lib/services/inventory";
 import { applyReceiptToPurchaseOrder } from "@/lib/services/purchase-order";
 import { notifyRoleByName } from "@/lib/services/notifications";
@@ -429,6 +429,8 @@ export async function deleteInwardAction(id: string): Promise<ActionResult> {
       // "Pending approval" alerts would otherwise link to a page that no longer exists.
       await tx.notification.deleteMany({ where: { entityType: "StockInward", entityId: id } });
       await tx.stockInward.delete({ where: { id } }); // line items cascade
+      // Deleting the newest inward gives its number back, so numbering stays gap-free.
+      await releaseDocumentNumber(tx, "STOCK_INWARD", inward.inwardNumber);
       return { inward, storageKeys: inward.attachments.map((a) => a.storageKey) };
     });
 
