@@ -26,7 +26,7 @@ export default async function GatePassPrintPage({
           #gate-pass-print { position: absolute; left: 0; top: 0; width: 100%; }
         }
       `}</style>
-      <div id="gate-pass-print" className="mx-auto max-w-2xl space-y-6 p-6">
+      <div id="gate-pass-print" className="print-sheet mx-auto max-w-2xl space-y-6 bg-background p-6 text-foreground">
         <div className="flex items-center justify-between print:hidden">
           <h1 className="text-xl font-semibold">Gate Pass — {entry.gateEntryNumber}</h1>
           <PrintButton />

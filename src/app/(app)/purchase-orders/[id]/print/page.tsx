@@ -27,7 +27,7 @@ export default async function PurchaseOrderPrintPage({
   if (!po) notFound();
 
   return (
-    <div className="mx-auto max-w-3xl bg-white p-8 text-black print:p-0">
+    <div className="print-sheet mx-auto max-w-3xl bg-white p-8 text-black print:p-0">
       <style>{`
         @media print {
           aside, header { display: none !important; }

@@ -20,7 +20,7 @@ export default async function EditStockOutwardPage({
     include: { items: true },
   });
   if (!outward) notFound();
-  if (outward.status !== OutwardStatus.DRAFT) {
+  if (outward.status !== OutwardStatus.DRAFT && outward.status !== OutwardStatus.APPROVED) {
     redirect(`/stock/outward/${id}`);
   }
 
@@ -49,7 +49,12 @@ export default async function EditStockOutwardPage({
 
   return (
     <div className="space-y-6">
-      <PageHeader title={`Edit ${outward.outwardNumber}`} description="Update this draft outward request." />
+      <PageHeader title={`Edit ${outward.outwardNumber}`} description={
+          outward.status === OutwardStatus.APPROVED
+            ? "Update this approved outward request. It stays approved and can still be issued."
+            : "Update this draft outward request."
+        }
+      />
       <OutwardForm
         mode="edit"
         outwardId={outward.id}

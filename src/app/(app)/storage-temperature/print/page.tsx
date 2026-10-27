@@ -43,7 +43,7 @@ export default async function PrintStorageTemperaturePage({
   ].filter(Boolean);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6 print:p-0">
+    <div className="print-sheet mx-auto max-w-5xl space-y-6 bg-background p-6 text-foreground print:p-0">
       <style>{`
         @media print {
           @page { margin: 14mm; }

@@ -55,7 +55,7 @@ export default async function PrintStockOutwardPage({
   ];
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-6 text-[13px] text-black print:p-0">
+    <div className="print-sheet mx-auto max-w-4xl space-y-4 bg-background p-6 text-[13px] text-black print:p-0">
       <style>{`
         @media print {
           @page { size: A4; margin: 10mm; }
@@ -126,14 +126,18 @@ export default async function PrintStockOutwardPage({
               [
                 ["Sr", "5%"],
                 ["Product Code", "12%"],
-                ["Item", "31%"],
+                ["Item", "27%"],
                 ["UOM", "9%"],
-                ["Qty Supplied", "12%"],
+                ["Qty Supplied", "16%"],
                 ["Qty Rejected", "12%"],
                 ["Remarks", "19%"],
               ] as const
             ).map(([h, width]) => (
-              <th key={h} style={{ width }} className={`${cell} px-2 py-1.5 text-center font-semibold`}>
+              <th
+                key={h}
+                style={{ width }}
+                className={`${cell} px-2 py-1.5 font-semibold ${h === "UOM" || h === "Qty Supplied" ? "text-right" : "text-center"}`}
+              >
                 {h}
               </th>
             ))}
@@ -145,7 +149,7 @@ export default async function PrintStockOutwardPage({
               <td className={`${cell} px-2 py-1 text-center`}>{idx + 1}</td>
               <td className={`${cell} px-2 py-1 font-medium`}>{line.item.sku}</td>
               <td className={`${cell} px-2 py-1 font-medium`}>{line.item.name}</td>
-              <td className={`${cell} px-2 py-1 text-center uppercase`}>{line.unit}</td>
+              <td className={`${cell} px-2 py-1 text-right uppercase`}>{line.unit}</td>
               <td className={`${cell} px-2 py-1 text-right font-medium tabular-nums`}>{qty(Number(line.requestedQty))}</td>
               <td className={`${cell} px-2 py-1`} />
               <td className={`${cell} px-2 py-1`} />

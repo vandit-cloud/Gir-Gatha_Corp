@@ -20,7 +20,7 @@ export default async function EditStockInwardPage({
     include: { items: true },
   });
   if (!inward) notFound();
-  if (inward.status !== InwardStatus.DRAFT) {
+  if (inward.status !== InwardStatus.DRAFT && inward.status !== InwardStatus.APPROVED) {
     redirect(`/stock/inward/${id}`);
   }
 
@@ -51,7 +51,12 @@ export default async function EditStockInwardPage({
 
   return (
     <div className="space-y-6">
-      <PageHeader title={`Edit ${inward.inwardNumber}`} description="Update this draft inward." />
+      <PageHeader title={`Edit ${inward.inwardNumber}`} description={
+          inward.status === InwardStatus.APPROVED
+            ? "Update this approved inward. It stays approved and can still be marked received."
+            : "Update this draft inward."
+        }
+      />
       <InwardForm
         mode="edit"
         inwardId={inward.id}

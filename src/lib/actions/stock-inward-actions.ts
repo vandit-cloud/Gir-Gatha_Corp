@@ -15,6 +15,12 @@ import { actionError } from "@/lib/validators/common";
 import { createInwardSchema, updateInwardSchema, type CreateInwardInput } from "@/lib/validators/stock-inward";
 import { assertSeparateApprover } from "@/lib/services/approval-policy";
 
+/**
+ * Statuses an inward can still be edited in. APPROVED is included because stock is
+ * only posted on RECEIVED, so changing lines before then leaves no ledger to fix.
+ */
+const EDITABLE_INWARD_STATUSES: InwardStatus[] = [InwardStatus.DRAFT, InwardStatus.APPROVED];
+
 function computeLineTotal(quantity: number, rate?: number | null, taxPercent?: number | null) {
   if (rate == null) return null;
   const base = quantity * rate;
@@ -121,8 +127,8 @@ export async function updateInwardAction(
 
     await prisma.$transaction(async (tx) => {
       const existing = await tx.stockInward.findUniqueOrThrow({ where: { id } });
-      if (existing.status !== InwardStatus.DRAFT) {
-        throw new Error("Only draft inwards can be edited.");
+      if (!EDITABLE_INWARD_STATUSES.includes(existing.status)) {
+        throw new Error("Only draft or approved inwards can be edited.");
       }
       await assertInwardPoLinkage(tx, data);
 

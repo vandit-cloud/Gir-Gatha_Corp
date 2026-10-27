@@ -92,14 +92,21 @@ export function OutwardStatusActions({
       )}
 
       {status === "APPROVED" && canEdit && (
-        <ConfirmDialog
-          trigger={<Button>Issue Stock</Button>}
-          title="Issue stock for this request?"
-          description="This will deduct stock for every line item and record it in the inventory ledger. This cannot be undone."
-          confirmLabel="Issue Stock"
-          onConfirm={() => issueOutwardAction(outwardId)}
-          onSuccess={refresh}
-        />
+        <>
+          <Button variant="outline" asChild>
+            <Link href={`/stock/outward/${outwardId}/edit`}>
+              <Pencil className="mr-2 h-4 w-4" /> Edit
+            </Link>
+          </Button>
+          <ConfirmDialog
+            trigger={<Button>Issue Stock</Button>}
+            title="Issue stock for this request?"
+            description="This will deduct stock for every line item and record it in the inventory ledger. This cannot be undone."
+            confirmLabel="Issue Stock"
+            onConfirm={() => issueOutwardAction(outwardId)}
+            onSuccess={refresh}
+          />
+        </>
       )}
 
       {status !== "APPROVED" && status !== "ISSUED" && canDelete && (

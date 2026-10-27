@@ -28,6 +28,12 @@ const TERMINAL_STATUSES: OutwardStatus[] = [
 ];
 
 /**
+ * Statuses an outward can still be edited in. APPROVED is included because stock is
+ * only deducted on ISSUED; the edit re-checks free stock, so the reservation stays valid.
+ */
+const EDITABLE_OUTWARD_STATUSES: OutwardStatus[] = [OutwardStatus.DRAFT, OutwardStatus.APPROVED];
+
+/**
  * Loads the requested items with `currentStock` set to their balance in the given
  * warehouse — an outward can only issue stock held where it is issued from.
  */
@@ -156,8 +162,8 @@ export async function updateOutwardAction(
 
     await prisma.$transaction(async (tx) => {
       const existing = await tx.stockOutward.findUniqueOrThrow({ where: { id } });
-      if (existing.status !== OutwardStatus.DRAFT) {
-        throw new Error("Only draft outward requests can be edited.");
+      if (!EDITABLE_OUTWARD_STATUSES.includes(existing.status)) {
+        throw new Error("Only draft or approved outward requests can be edited.");
       }
 
       // Free stock = warehouse balance minus what other pending/approved outwards already claim.

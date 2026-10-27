@@ -84,14 +84,21 @@ export function InwardStatusActions({
       )}
 
       {status === "APPROVED" && canEdit && (
-        <ConfirmDialog
-          trigger={<Button>Mark Received</Button>}
-          title="Mark this inward as received?"
-          description="This will post the stock movement for every line item, updating current stock and the inventory ledger. This cannot be undone."
-          confirmLabel="Mark Received"
-          onConfirm={() => receiveInwardAction(inwardId)}
-          onSuccess={refresh}
-        />
+        <>
+          <Button variant="outline" asChild>
+            <Link href={`/stock/inward/${inwardId}/edit`}>
+              <Pencil className="mr-2 h-4 w-4" /> Edit
+            </Link>
+          </Button>
+          <ConfirmDialog
+            trigger={<Button>Mark Received</Button>}
+            title="Mark this inward as received?"
+            description="This will post the stock movement for every line item, updating current stock and the inventory ledger. This cannot be undone."
+            confirmLabel="Mark Received"
+            onConfirm={() => receiveInwardAction(inwardId)}
+            onSuccess={refresh}
+          />
+        </>
       )}
 
       {(status === "DRAFT" || status === "PENDING" || status === "CANCELLED") && canDelete && (

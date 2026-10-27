@@ -48,7 +48,9 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-:root {
+/* .print-sheet re-declares the light palette, so printable documents stay black-on-white in dark mode. */
+:root,
+.print-sheet {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
