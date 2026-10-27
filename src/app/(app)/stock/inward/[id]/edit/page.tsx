@@ -20,8 +20,20 @@ export default async function EditStockInwardPage({
     include: { items: true },
   });
   if (!inward) notFound();
-  if (inward.status !== InwardStatus.DRAFT && inward.status !== InwardStatus.APPROVED) {
+  const EDITABLE: InwardStatus[] = [InwardStatus.DRAFT, InwardStatus.APPROVED, InwardStatus.RECEIVED];
+  if (!EDITABLE.includes(inward.status)) {
     redirect(`/stock/inward/${id}`);
+  }
+  const received = inward.status === InwardStatus.RECEIVED;
+  // A received inward's own quantities are already counted as received on its PO lines;
+  // give them back so the form shows what this inward may receive.
+  const ownReceivedByPoItem = new Map<string, number>();
+  if (received) {
+    for (const line of inward.items) {
+      if (line.poItemId) {
+        ownReceivedByPoItem.set(line.poItemId, (ownReceivedByPoItem.get(line.poItemId) ?? 0) + Number(line.quantity));
+      }
+    }
   }
 
   const [warehouses, suppliers, items, vehicles, drivers, purchaseOrders] = await Promise.all([
@@ -43,7 +55,13 @@ export default async function EditStockInwardPage({
     prisma.vehicle.findMany({ orderBy: { vehicleNumber: "asc" } }),
     prisma.driver.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" } }),
     prisma.purchaseOrder.findMany({
-      where: { status: { in: [POStatus.APPROVED, POStatus.PARTIALLY_RECEIVED] } },
+      // Keep this inward's own PO selectable even if it has since been fully received.
+      where: {
+        OR: [
+          { status: { in: [POStatus.APPROVED, POStatus.PARTIALLY_RECEIVED] } },
+          ...(inward.purchaseOrderId ? [{ id: inward.purchaseOrderId }] : []),
+        ],
+      },
       include: { items: true },
       orderBy: { poNumber: "asc" },
     }),
@@ -52,9 +70,11 @@ export default async function EditStockInwardPage({
   return (
     <div className="space-y-6">
       <PageHeader title={`Edit ${inward.inwardNumber}`} description={
-          inward.status === InwardStatus.APPROVED
-            ? "Update this approved inward. It stays approved and can still be marked received."
-            : "Update this draft inward."
+          received
+            ? "Update this received inward. Stock and PO received quantities are corrected by the difference."
+            : inward.status === InwardStatus.APPROVED
+              ? "Update this approved inward. It stays approved and can still be marked received."
+              : "Update this draft inward."
         }
       />
       <InwardForm
@@ -80,7 +100,7 @@ export default async function EditStockInwardPage({
           items: po.items.map((it) => ({
             poItemId: it.id,
             itemId: it.itemId,
-            remainingQty: Number(it.quantity) - Number(it.receivedQuantity),
+            remainingQty: Number(it.quantity) - Number(it.receivedQuantity) + (ownReceivedByPoItem.get(it.id) ?? 0),
             rate: Number(it.rate),
             taxPercent: it.taxPercent != null ? Number(it.taxPercent) : null,
           })),

@@ -109,6 +109,14 @@ export function OutwardStatusActions({
         </>
       )}
 
+      {status === "ISSUED" && canEdit && (
+        <Button variant="outline" asChild>
+          <Link href={`/stock/outward/${outwardId}/edit`}>
+            <Pencil className="mr-2 h-4 w-4" /> Edit
+          </Link>
+        </Button>
+      )}
+
       {status !== "APPROVED" && status !== "ISSUED" && canDelete && (
         <ConfirmDialog
           trigger={

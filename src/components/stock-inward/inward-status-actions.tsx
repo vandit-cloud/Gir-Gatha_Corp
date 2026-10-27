@@ -101,6 +101,14 @@ export function InwardStatusActions({
         </>
       )}
 
+      {status === "RECEIVED" && canEdit && (
+        <Button variant="outline" asChild>
+          <Link href={`/stock/inward/${inwardId}/edit`}>
+            <Pencil className="mr-2 h-4 w-4" /> Edit
+          </Link>
+        </Button>
+      )}
+
       {(status === "DRAFT" || status === "PENDING" || status === "CANCELLED") && canDelete && (
         <ConfirmDialog
           trigger={

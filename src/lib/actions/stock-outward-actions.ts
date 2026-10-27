@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
 import { applyStockMovement } from "@/lib/services/inventory";
 import { assertOutwardQtyAvailable } from "@/lib/services/stock-reservation";
+import { repostDocumentStock } from "@/lib/services/document-stock";
 import { assertSeparateApprover } from "@/lib/services/approval-policy";
 import { notifyRoleByName } from "@/lib/services/notifications";
 import { validateUpload, uploadObject, getSignedDownloadUrl, deleteObject } from "@/lib/storage";
@@ -28,10 +29,10 @@ const TERMINAL_STATUSES: OutwardStatus[] = [
 ];
 
 /**
- * Statuses an outward can still be edited in. APPROVED is included because stock is
- * only deducted on ISSUED; the edit re-checks free stock, so the reservation stays valid.
+ * Statuses an outward can still be edited in. Editing an ISSUED outward also corrects
+ * the stock it already deducted (see updateOutwardAction).
  */
-const EDITABLE_OUTWARD_STATUSES: OutwardStatus[] = [OutwardStatus.DRAFT, OutwardStatus.APPROVED];
+const EDITABLE_OUTWARD_STATUSES: OutwardStatus[] = [OutwardStatus.DRAFT, OutwardStatus.APPROVED, OutwardStatus.ISSUED];
 
 /**
  * Loads the requested items with `currentStock` set to their balance in the given
@@ -161,17 +162,22 @@ export async function updateOutwardAction(
     const data = updateOutwardSchema.parse(input);
 
     await prisma.$transaction(async (tx) => {
-      const existing = await tx.stockOutward.findUniqueOrThrow({ where: { id } });
+      const existing = await tx.stockOutward.findUniqueOrThrow({ where: { id }, include: { items: true } });
       if (!EDITABLE_OUTWARD_STATUSES.includes(existing.status)) {
-        throw new Error("Only draft or approved outward requests can be edited.");
+        throw new Error("Only draft, approved or issued outward requests can be edited.");
       }
+      const issued = existing.status === OutwardStatus.ISSUED;
 
-      // Free stock = warehouse balance minus what other pending/approved outwards already claim.
-      await assertOutwardQtyAvailable(tx, {
-        warehouseId: data.warehouseId,
-        lines: data.items.map((line) => ({ itemId: line.itemId, quantity: line.requestedQty })),
-        excludeOutwardId: id,
-      });
+      // An issued outward no longer reserves stock; its correction is checked against
+      // the real balance when it is reposted below.
+      if (!issued) {
+        // Free stock = warehouse balance minus what other pending/approved outwards already claim.
+        await assertOutwardQtyAvailable(tx, {
+          warehouseId: data.warehouseId,
+          lines: data.items.map((line) => ({ itemId: line.itemId, quantity: line.requestedQty })),
+          excludeOutwardId: id,
+        });
+      }
       const itemMap = await loadItemsWithWarehouseStock(tx, data.items.map((i) => i.itemId), data.warehouseId);
       if (data.items.some((line) => !itemMap.has(line.itemId))) {
         throw new Error("One of the selected items no longer exists.");
@@ -205,6 +211,18 @@ export async function updateOutwardAction(
           },
         },
       });
+
+      if (issued) {
+        // Throws InsufficientStockError if the warehouse can't cover a raised quantity.
+        await repostDocumentStock(tx, {
+          referenceType: "StockOutward",
+          referenceId: id,
+          referenceNumber: existing.outwardNumber,
+          userId: user.id,
+          oldLines: existing.items.map((line) => ({ itemId: line.itemId, warehouseId: existing.warehouseId, quantity: line.requestedQty })),
+          newLines: data.items.map((line) => ({ itemId: line.itemId, warehouseId: data.warehouseId, quantity: line.requestedQty })),
+        });
+      }
     });
 
     await writeAuditLog({
@@ -216,6 +234,7 @@ export async function updateOutwardAction(
     });
     revalidatePath(`/stock/outward/${id}`);
     revalidatePath("/stock/outward");
+    revalidatePath("/dashboard");
     return { ok: true, data: { id } };
   } catch (error) {
     return actionError(error);

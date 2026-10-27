@@ -75,3 +75,34 @@ export async function applyReceiptToPurchaseOrder(
     await tx.purchaseOrder.update({ where: { id: po.id }, data: { status: nextStatus } });
   }
 }
+
+/**
+ * Undoes an earlier applyReceiptToPurchaseOrder for the given lines: decrements
+ * receivedQuantity and steps the PO status back (RECEIVED -> PARTIALLY_RECEIVED ->
+ * APPROVED) to match. Used when a received inward is edited, before its new lines
+ * are received again. A cancelled PO keeps its status.
+ */
+export async function reverseReceiptFromPurchaseOrder(
+  tx: Prisma.TransactionClient,
+  params: { poId: string; receipts: { poItemId: string; quantity: Prisma.Decimal | number }[] },
+) {
+  if (params.receipts.length === 0) return;
+
+  for (const receipt of params.receipts) {
+    await tx.purchaseOrderItem.update({
+      where: { id: receipt.poItemId },
+      data: { receivedQuantity: { decrement: new Prisma.Decimal(receipt.quantity) } },
+    });
+  }
+
+  const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: params.poId }, include: { items: true } });
+  if (po.status === POStatus.CANCELLED) return;
+
+  const fullyReceived = po.items.every((item) => new Prisma.Decimal(item.receivedQuantity).gte(item.quantity));
+  const anyReceived = po.items.some((item) => new Prisma.Decimal(item.receivedQuantity).gt(0));
+  const nextStatus = fullyReceived ? POStatus.RECEIVED : anyReceived ? POStatus.PARTIALLY_RECEIVED : POStatus.APPROVED;
+
+  if (nextStatus !== po.status) {
+    await tx.purchaseOrder.update({ where: { id: po.id }, data: { status: nextStatus } });
+  }
+}

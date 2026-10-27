@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { Prisma, LedgerTxnType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getOverdueDays } from "@/lib/services/crate-alerts";
+import { INWARD_OUTWARD_LEDGER_FILTER, inwardSign, outwardSign } from "@/lib/services/document-stock";
 import type { PermissionCode } from "@/lib/auth/permissions";
 import { likePattern, matchesQuery, normalizeQuery, paginateRows, parseReportPage } from "@/lib/services/report-utils";
 
@@ -1001,7 +1002,7 @@ async function getItemWiseReport(filters: ReportFilters): Promise<ReportResult> 
   // With a warehouse chosen, stock and movement figures are that warehouse's own.
   const ledgerAgg = itemIds.length
     ? await prisma.inventoryLedger.groupBy({
-        by: ["itemId", "transactionType"],
+        by: ["itemId", "transactionType", "referenceType"],
         where: {
           itemId: { in: itemIds },
           createdAt: dateRange,
@@ -1011,12 +1012,9 @@ async function getItemWiseReport(filters: ReportFilters): Promise<ReportResult> 
       })
     : [];
   const rows = items.map((i) => {
-    const inwardQty = ledgerAgg
-      .filter((l) => l.itemId === i.id && l.transactionType === "INWARD")
-      .reduce((s, l) => s + num(l._sum.quantity), 0);
-    const outwardQty = ledgerAgg
-      .filter((l) => l.itemId === i.id && l.transactionType === "OUTWARD")
-      .reduce((s, l) => s + num(l._sum.quantity), 0);
+    const own = ledgerAgg.filter((l) => l.itemId === i.id);
+    const inwardQty = own.reduce((s, l) => s + inwardSign(l) * num(l._sum.quantity), 0);
+    const outwardQty = own.reduce((s, l) => s + outwardSign(l) * num(l._sum.quantity), 0);
     return {
       id: i.id,
       name: i.name,
@@ -1082,15 +1080,15 @@ async function getDateWiseReport(filters: ReportFilters): Promise<ReportResult> 
   const from = filters.dateFrom ? new Date(`${filters.dateFrom}T00:00:00.000`) : new Date(Date.now() - 13 * 86400000);
   const to = filters.dateTo ? new Date(`${filters.dateTo}T23:59:59.999`) : new Date();
   const rowsRaw = await prisma.inventoryLedger.findMany({
-    where: { createdAt: { gte: from, lte: to }, transactionType: { in: ["INWARD", "OUTWARD"] } },
-    select: { createdAt: true, transactionType: true, quantity: true },
+    where: { createdAt: { gte: from, lte: to }, OR: INWARD_OUTWARD_LEDGER_FILTER },
+    select: { createdAt: true, transactionType: true, referenceType: true, quantity: true },
   });
   const map = new Map<string, { inward: number; outward: number }>();
   for (const r of rowsRaw) {
     const key = format(r.createdAt, "yyyy-MM-dd"); // local day, matching the rest of the app
     const entry = map.get(key) ?? { inward: 0, outward: 0 };
-    if (r.transactionType === "INWARD") entry.inward += num(r.quantity);
-    else entry.outward += num(r.quantity);
+    entry.inward += inwardSign(r) * num(r.quantity);
+    entry.outward += outwardSign(r) * num(r.quantity);
     map.set(key, entry);
   }
   const rows = Array.from(map.entries())

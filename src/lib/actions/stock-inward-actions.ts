@@ -7,7 +7,8 @@ import { writeAuditLog } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 import { nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
 import { applyStockMovement } from "@/lib/services/inventory";
-import { applyReceiptToPurchaseOrder } from "@/lib/services/purchase-order";
+import { applyReceiptToPurchaseOrder, reverseReceiptFromPurchaseOrder } from "@/lib/services/purchase-order";
+import { repostDocumentStock } from "@/lib/services/document-stock";
 import { notifyRoleByName } from "@/lib/services/notifications";
 import { validateUpload, uploadObject, getSignedDownloadUrl, deleteObject } from "@/lib/storage";
 import type { ActionResult } from "@/lib/validators/common";
@@ -16,10 +17,10 @@ import { createInwardSchema, updateInwardSchema, type CreateInwardInput } from "
 import { assertSeparateApprover } from "@/lib/services/approval-policy";
 
 /**
- * Statuses an inward can still be edited in. APPROVED is included because stock is
- * only posted on RECEIVED, so changing lines before then leaves no ledger to fix.
+ * Statuses an inward can still be edited in. Editing a RECEIVED inward also corrects
+ * the stock and PO receipts it already posted (see updateInwardAction).
  */
-const EDITABLE_INWARD_STATUSES: InwardStatus[] = [InwardStatus.DRAFT, InwardStatus.APPROVED];
+const EDITABLE_INWARD_STATUSES: InwardStatus[] = [InwardStatus.DRAFT, InwardStatus.APPROVED, InwardStatus.RECEIVED];
 
 function computeLineTotal(quantity: number, rate?: number | null, taxPercent?: number | null) {
   if (rate == null) return null;
@@ -126,9 +127,20 @@ export async function updateInwardAction(
     const data = updateInwardSchema.parse(input);
 
     await prisma.$transaction(async (tx) => {
-      const existing = await tx.stockInward.findUniqueOrThrow({ where: { id } });
+      const existing = await tx.stockInward.findUniqueOrThrow({ where: { id }, include: { items: true } });
       if (!EDITABLE_INWARD_STATUSES.includes(existing.status)) {
-        throw new Error("Only draft or approved inwards can be edited.");
+        throw new Error("Only draft, approved or received inwards can be edited.");
+      }
+      const received = existing.status === InwardStatus.RECEIVED;
+      // Give back this inward's old PO receipts first, so the linkage and remaining-qty
+      // checks below see the PO as if this inward had never been received.
+      if (received && existing.purchaseOrderId) {
+        await reverseReceiptFromPurchaseOrder(tx, {
+          poId: existing.purchaseOrderId,
+          receipts: existing.items
+            .filter((item) => item.poItemId)
+            .map((item) => ({ poItemId: item.poItemId as string, quantity: item.quantity })),
+        });
       }
       await assertInwardPoLinkage(tx, data);
 
@@ -163,6 +175,24 @@ export async function updateInwardAction(
           },
         },
       });
+
+      if (received) {
+        await repostDocumentStock(tx, {
+          referenceType: "StockInward",
+          referenceId: id,
+          referenceNumber: existing.inwardNumber,
+          userId: user.id,
+          oldLines: existing.items.map((item) => ({ itemId: item.itemId, warehouseId: existing.warehouseId, quantity: item.quantity })),
+          newLines: data.items.map((item) => ({ itemId: item.itemId, warehouseId: data.warehouseId, quantity: item.quantity })),
+        });
+        if (data.purchaseOrderId) {
+          const receipts = data.items
+            .filter((item) => item.poItemId)
+            .map((item) => ({ poItemId: item.poItemId as string, quantity: item.quantity }));
+          // Throws if the edited lines would receive beyond what the PO has left.
+          await applyReceiptToPurchaseOrder(tx, { poId: data.purchaseOrderId, receipts });
+        }
+      }
     });
 
     await writeAuditLog({
@@ -174,6 +204,7 @@ export async function updateInwardAction(
     });
     revalidatePath(`/stock/inward/${id}`);
     revalidatePath("/stock/inward");
+    revalidatePath("/dashboard");
     return { ok: true, data: { id } };
   } catch (error) {
     return actionError(error);

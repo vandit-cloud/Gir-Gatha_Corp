@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { getOverdueDays } from "@/lib/services/crate-alerts";
+import { INWARD_OUTWARD_LEDGER_FILTER, inwardSign, outwardSign } from "@/lib/services/document-stock";
 import { getPendingApprovals } from "@/lib/services/approvals";
 
 function startOfToday() {
@@ -163,31 +164,17 @@ export async function getDashboardData() {
   `;
   const lowStock = lowStockList;
 
-  const [inwardTrend, outwardTrend, procurementTrendRaw, salesTrendRaw, wastageTrendRaw, dispatchTrendRaw] = await Promise.all([
-    prisma.inventoryLedger.groupBy({
-      by: ["createdAt"],
-      where: { transactionType: "INWARD", createdAt: { gte: last30 } },
-      _sum: { quantity: true },
-    }),
-    prisma.inventoryLedger.groupBy({
-      by: ["createdAt"],
-      where: { transactionType: "OUTWARD", createdAt: { gte: last30 } },
-      _sum: { quantity: true },
+  const [movementTrend, procurementTrendRaw, salesTrendRaw, wastageTrendRaw, dispatchTrendRaw] = await Promise.all([
+    // Inward/outward postings plus the reversals from editing a received/issued document.
+    prisma.inventoryLedger.findMany({
+      where: { createdAt: { gte: last30 }, OR: INWARD_OUTWARD_LEDGER_FILTER },
+      select: { createdAt: true, transactionType: true, referenceType: true, quantity: true },
     }),
     prisma.procurementBatch.findMany({ where: { date: { gte: last30 } }, select: { date: true, rawWeight: true } }),
     prisma.salesOrder.findMany({ where: { orderDate: { gte: last30 } }, select: { orderDate: true, totalAmount: true } }),
     prisma.wastage.findMany({ where: { date: { gte: last30 } }, select: { date: true, quantity: true } }),
     prisma.trip.findMany({ where: { createdAt: { gte: last30 } }, select: { createdAt: true } }),
   ]);
-
-  function bucketByDay(rows: { createdAt: Date; _sum: { quantity: Prisma.Decimal | null } }[]) {
-    const map = new Map<string, number>();
-    for (const row of rows) {
-      const key = row.createdAt.toISOString().slice(0, 10);
-      map.set(key, (map.get(key) ?? 0) + Number(row._sum.quantity ?? 0));
-    }
-    return map;
-  }
 
   function bucketSumByDay<T>(rows: T[], dateOf: (r: T) => Date, valueOf: (r: T) => number) {
     const map = new Map<string, number>();
@@ -198,8 +185,8 @@ export async function getDashboardData() {
     return map;
   }
 
-  const inwardMap = bucketByDay(inwardTrend);
-  const outwardMap = bucketByDay(outwardTrend);
+  const inwardMap = bucketSumByDay(movementTrend, (r) => r.createdAt, (r) => inwardSign(r) * Number(r.quantity));
+  const outwardMap = bucketSumByDay(movementTrend, (r) => r.createdAt, (r) => outwardSign(r) * Number(r.quantity));
   const days: { date: string; inward: number; outward: number }[] = [];
   for (let i = 13; i >= 0; i--) {
     const d = new Date(Date.now() - i * 86400000);

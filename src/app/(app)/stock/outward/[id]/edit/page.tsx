@@ -20,10 +20,20 @@ export default async function EditStockOutwardPage({
     include: { items: true },
   });
   if (!outward) notFound();
-  if (outward.status !== OutwardStatus.DRAFT && outward.status !== OutwardStatus.APPROVED) {
+  const EDITABLE: OutwardStatus[] = [OutwardStatus.DRAFT, OutwardStatus.APPROVED, OutwardStatus.ISSUED];
+  if (!EDITABLE.includes(outward.status)) {
     redirect(`/stock/outward/${id}`);
   }
 
+  const issued = outward.status === OutwardStatus.ISSUED;
+  // An issued outward's quantities have already left its warehouse; add them back so
+  // the form shows what is available for this outward.
+  const ownIssuedByItem = new Map<string, number>();
+  if (issued) {
+    for (const line of outward.items) {
+      ownIssuedByItem.set(line.itemId, (ownIssuedByItem.get(line.itemId) ?? 0) + Number(line.requestedQty));
+    }
+  }
   const lineItemIds = outward.items.map((line) => line.itemId);
   const [warehouses, items, vehicles, drivers, savedAddresses] = await Promise.all([
     // Keep the draft's current warehouse/items selectable even if since deactivated.
@@ -50,9 +60,11 @@ export default async function EditStockOutwardPage({
   return (
     <div className="space-y-6">
       <PageHeader title={`Edit ${outward.outwardNumber}`} description={
-          outward.status === OutwardStatus.APPROVED
-            ? "Update this approved outward request. It stays approved and can still be issued."
-            : "Update this draft outward request."
+          issued
+            ? "Update this issued outward. Stock is corrected by the difference from what was issued."
+            : outward.status === OutwardStatus.APPROVED
+              ? "Update this approved outward request. It stays approved and can still be issued."
+              : "Update this draft outward request."
         }
       />
       <OutwardForm
@@ -64,7 +76,12 @@ export default async function EditStockOutwardPage({
           sku: i.sku,
           name: i.name,
           unit: i.unit,
-          stockByWarehouse: Object.fromEntries(i.warehouseStocks.map((s) => [s.warehouseId, Number(s.quantity)])),
+          stockByWarehouse: Object.fromEntries(
+            i.warehouseStocks.map((s) => [
+              s.warehouseId,
+              Number(s.quantity) + (s.warehouseId === outward.warehouseId ? (ownIssuedByItem.get(i.id) ?? 0) : 0),
+            ]),
+          ),
         }))}
         vehicles={vehicles.map((v) => ({ id: v.id, vehicleNumber: v.vehicleNumber }))}
         drivers={drivers.map((d) => ({ id: d.id, fullName: d.fullName }))}
