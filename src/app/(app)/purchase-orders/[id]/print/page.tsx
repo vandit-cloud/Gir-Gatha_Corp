@@ -27,9 +27,11 @@ export default async function PurchaseOrderPrintPage({
   if (!po) notFound();
 
   return (
-    <div className="print-sheet mx-auto max-w-3xl bg-white p-8 text-black print:p-0">
+    <div className="print-sheet mx-auto max-w-3xl bg-white p-8 text-black print:p-[12mm] print:[box-decoration-break:clone]">
       <style>{`
         @media print {
+          /* Zero page margin leaves the browser no room to print its date/title/URL header and footer. */
+          @page { margin: 0; }
           aside, header { display: none !important; }
           main { padding: 0 !important; }
         }

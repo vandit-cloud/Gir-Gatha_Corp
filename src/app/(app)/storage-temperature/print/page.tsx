@@ -43,10 +43,11 @@ export default async function PrintStorageTemperaturePage({
   ].filter(Boolean);
 
   return (
-    <div className="print-sheet mx-auto max-w-5xl space-y-6 bg-background p-6 text-foreground print:p-0">
+    <div className="print-sheet mx-auto max-w-5xl space-y-6 bg-background p-6 text-foreground print:p-[14mm] print:[box-decoration-break:clone]">
       <style>{`
         @media print {
-          @page { margin: 14mm; }
+          /* Zero page margin leaves the browser no room to print its date/title/URL header and footer. */
+          @page { margin: 0; }
           .no-print { display: none !important; }
           aside, header { display: none !important; }
           main { padding: 0 !important; }

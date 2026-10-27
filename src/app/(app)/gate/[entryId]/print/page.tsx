@@ -21,12 +21,14 @@ export default async function GatePassPrintPage({
     <div>
       <style>{`
         @media print {
+          /* Zero page margin leaves the browser no room to print its date/title/URL header and footer. */
+          @page { margin: 0; }
           body * { visibility: hidden; }
           #gate-pass-print, #gate-pass-print * { visibility: visible; }
           #gate-pass-print { position: absolute; left: 0; top: 0; width: 100%; }
         }
       `}</style>
-      <div id="gate-pass-print" className="print-sheet mx-auto max-w-2xl space-y-6 bg-background p-6 text-foreground">
+      <div id="gate-pass-print" className="print-sheet mx-auto max-w-2xl space-y-6 bg-background p-6 text-foreground print:p-[12mm] print:[box-decoration-break:clone]">
         <div className="flex items-center justify-between print:hidden">
           <h1 className="text-xl font-semibold">Gate Pass — {entry.gateEntryNumber}</h1>
           <PrintButton />

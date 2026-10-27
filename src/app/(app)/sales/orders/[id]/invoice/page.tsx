@@ -67,10 +67,11 @@ export default async function SalesInvoicePage({ params }: { params: Promise<{ i
   ].filter(Boolean);
 
   return (
-    <div className="mx-auto max-w-4xl bg-white p-8 text-black print:max-w-none print:p-0">
+    <div className="print-sheet mx-auto max-w-4xl bg-white p-8 text-black print:max-w-none print:p-[12mm] print:[box-decoration-break:clone]">
       <style>{`
         @media print {
-          @page { size: A4; margin: 12mm; }
+          /* Zero page margin leaves the browser no room to print its date/title/URL header and footer. */
+          @page { size: A4; margin: 0; }
           aside, header { display: none !important; }
           main { padding: 0 !important; }
         }
