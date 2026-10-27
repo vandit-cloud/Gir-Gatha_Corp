@@ -117,7 +117,7 @@ export default async function StockOutwardDetailPage({
                 <TableRow>
                   <TableHead>Item</TableHead>
                   <TableHead className="text-right">Available (at request)</TableHead>
-                  <TableHead className="text-right">Requested Qty</TableHead>
+                  <TableHead>Requested Qty</TableHead>
                   <TableHead>Unit</TableHead>
                   <TableHead>Batch #</TableHead>
                   <TableHead>Serial #</TableHead>
@@ -133,7 +133,7 @@ export default async function StockOutwardDetailPage({
                     <TableCell className="text-right tabular-nums">
                       {Number(line.availableQtySnapshot).toLocaleString()}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="tabular-nums">
                       {Number(line.requestedQty).toLocaleString()}
                     </TableCell>
                     <TableCell>{line.unit}</TableCell>
