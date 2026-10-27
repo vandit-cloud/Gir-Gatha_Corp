@@ -30,10 +30,11 @@ export default async function PrintStockInwardPage({
   if (!inward) notFound();
 
   return (
-    <div className="print-sheet mx-auto max-w-4xl space-y-6 bg-background p-6 text-foreground print:p-0">
+    <div className="print-sheet mx-auto max-w-4xl space-y-6 bg-background p-6 text-foreground print:p-[14mm] print:[box-decoration-break:clone]">
       <style>{`
         @media print {
-          @page { margin: 14mm; }
+          /* Zero page margin leaves the browser no room to print its date/title/URL header and footer. */
+          @page { margin: 0; }
           .no-print { display: none !important; }
           aside, header { display: none !important; }
           main { padding: 0 !important; }
@@ -99,7 +100,7 @@ export default async function PrintStockInwardPage({
               (h) => (
                 <th
                   key={h}
-                  className={`border border-neutral-400 px-2 py-2 font-semibold ${h === "Received Qty" ? "min-w-28 text-right" : h === "UOM" ? "text-right" : ""}`}
+                  className={`border border-neutral-400 px-2 py-2 font-semibold ${h === "Received Qty" ? "min-w-28 text-left" : ""}`}
                 >
                   {h}
                 </th>
@@ -115,8 +116,8 @@ export default async function PrintStockInwardPage({
               <td className="border border-neutral-400 px-2 py-1.5">{inward.inwardNumber}</td>
               <td className="border border-neutral-400 px-2 py-1.5">{line.item.sku}</td>
               <td className="border border-neutral-400 px-2 py-1.5">{line.item.name}</td>
-              <td className="border border-neutral-400 px-2 py-1.5 text-right uppercase">{line.unit}</td>
-              <td className="border border-neutral-400 px-2 py-1.5 text-right tabular-nums">
+              <td className="border border-neutral-400 px-2 py-1.5 uppercase">{line.unit}</td>
+              <td className="border border-neutral-400 px-2 py-1.5 text-left tabular-nums">
                 {Number(line.quantity).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 3 })}
               </td>
               <td className="border border-neutral-400 px-2 py-1.5">{format(inward.date, "yyyy-MM-dd")}</td>

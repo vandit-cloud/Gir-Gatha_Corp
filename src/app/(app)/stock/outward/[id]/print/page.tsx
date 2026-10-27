@@ -55,10 +55,11 @@ export default async function PrintStockOutwardPage({
   ];
 
   return (
-    <div className="print-sheet mx-auto max-w-4xl space-y-4 bg-background p-6 text-[13px] text-black print:p-0">
+    <div className="print-sheet mx-auto max-w-4xl space-y-4 bg-background p-6 text-[13px] text-black print:p-[10mm] print:[box-decoration-break:clone]">
       <style>{`
         @media print {
-          @page { size: A4; margin: 10mm; }
+          /* Zero page margin leaves the browser no room to print its date/title/URL header and footer. */
+          @page { size: A4; margin: 0; }
           .no-print { display: none !important; }
           aside, header { display: none !important; }
           main { padding: 0 !important; }
@@ -71,9 +72,9 @@ export default async function PrintStockOutwardPage({
 
       <div className="text-center">
         <p className="text-right text-[10px] font-semibold uppercase tracking-wider">Original Copy</p>
-        <p className="text-lg font-bold uppercase">{COMPANY_NAME}</p>
-        {COMPANY_ADDRESS && <p className="text-xs uppercase">{COMPANY_ADDRESS}</p>}
-        {COMPANY_GSTIN && <p className="text-[11px]">GSTIN : {COMPANY_GSTIN}</p>}
+        <p className="text-3xl font-extrabold uppercase tracking-wide">{COMPANY_NAME}</p>
+        {COMPANY_ADDRESS && <p className="mt-1 text-sm font-medium uppercase">{COMPANY_ADDRESS}</p>}
+        {COMPANY_GSTIN && <p className="text-xs font-semibold">GSTIN : {COMPANY_GSTIN}</p>}
       </div>
 
       <div className={`${cell} py-2 text-center font-serif text-base font-bold uppercase tracking-wide`}>
@@ -136,7 +137,7 @@ export default async function PrintStockOutwardPage({
               <th
                 key={h}
                 style={{ width }}
-                className={`${cell} px-2 py-1.5 font-semibold ${h === "UOM" || h === "Qty Supplied" ? "text-right" : "text-center"}`}
+                className={`${cell} px-2 py-1.5 font-semibold ${h === "Qty Supplied" ? "text-left" : "text-center"}`}
               >
                 {h}
               </th>
@@ -149,8 +150,8 @@ export default async function PrintStockOutwardPage({
               <td className={`${cell} px-2 py-1 text-center`}>{idx + 1}</td>
               <td className={`${cell} px-2 py-1 font-medium`}>{line.item.sku}</td>
               <td className={`${cell} px-2 py-1 font-medium`}>{line.item.name}</td>
-              <td className={`${cell} px-2 py-1 text-right uppercase`}>{line.unit}</td>
-              <td className={`${cell} px-2 py-1 text-right font-medium tabular-nums`}>{qty(Number(line.requestedQty))}</td>
+              <td className={`${cell} px-2 py-1 text-center uppercase`}>{line.unit}</td>
+              <td className={`${cell} px-2 py-1 text-left font-medium tabular-nums`}>{qty(Number(line.requestedQty))}</td>
               <td className={`${cell} px-2 py-1`} />
               <td className={`${cell} px-2 py-1`} />
             </tr>
@@ -161,14 +162,14 @@ export default async function PrintStockOutwardPage({
             <td colSpan={4} className={`${cell} px-2 py-1.5 text-center`}>
               Total
             </td>
-            <td className={`${cell} px-2 py-1.5 text-right tabular-nums`}>{qty(totalQty)}</td>
+            <td className={`${cell} px-2 py-1.5 text-left tabular-nums`}>{qty(totalQty)}</td>
             <td className={cell} />
             <td className={cell} />
           </tr>
         </tfoot>
       </table>
 
-      <div className={`${cell} grid grid-cols-[1.6fr_1fr_1.2fr]`}>
+      <div className={`${cell} grid grid-cols-[2.4fr_0.6fr_1.2fr]`}>
         <table className="w-full border-collapse">
           <thead>
             <tr>
