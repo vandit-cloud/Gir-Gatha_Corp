@@ -24,23 +24,28 @@ export default async function StockOutwardListPage({
   const status = typeof sp.status === "string" ? sp.status : undefined;
   const warehouseId = typeof sp.warehouseId === "string" ? sp.warehouseId : undefined;
   const department = typeof sp.department === "string" ? sp.department : undefined;
+  const kitchen = typeof sp.kitchen === "string" ? sp.kitchen : undefined;
 
   const where: Prisma.StockOutwardWhereInput = {
     ...(isOneOf(status, Object.values(OutwardStatus)) ? { status } : {}),
     ...(warehouseId ? { warehouseId } : {}),
     ...(department ? { department } : {}),
+    ...(kitchen ? { kitchen } : {}),
     ...(q
       ? {
           OR: [
             { outwardNumber: { contains: q, mode: "insensitive" as const } },
             { department: { contains: q, mode: "insensitive" as const } },
             { project: { contains: q, mode: "insensitive" as const } },
+            { location: { contains: q, mode: "insensitive" as const } },
+            { kitchen: { contains: q, mode: "insensitive" as const } },
+            { billingAddress: { contains: q, mode: "insensitive" as const } },
           ],
         }
       : {}),
   };
 
-  const [total, outwards, warehouses, departments] = await Promise.all([
+  const [total, outwards, warehouses, departments, kitchens] = await Promise.all([
     prisma.stockOutward.count({ where }),
     prisma.stockOutward.findMany({
       where,
@@ -55,6 +60,12 @@ export default async function StockOutwardListPage({
       select: { department: true },
       distinct: ["department"],
     }),
+    prisma.stockOutward.findMany({
+      where: { kitchen: { not: null } },
+      select: { kitchen: true },
+      distinct: ["kitchen"],
+      orderBy: { kitchen: "asc" },
+    }),
   ]);
 
   const rows: OutwardRow[] = outwards.map((outward) => ({
@@ -63,6 +74,9 @@ export default async function StockOutwardListPage({
     date: outward.date.toISOString(),
     department: outward.department,
     project: outward.project,
+    location: outward.location,
+    kitchen: outward.kitchen,
+    billingAddress: outward.billingAddress,
     warehouseName: outward.warehouse.name,
     status: outward.status,
     requestedByName: outward.requestedBy.name,
@@ -85,7 +99,7 @@ export default async function StockOutwardListPage({
         }
       />
       <div className="flex flex-wrap items-center gap-3">
-        <TableSearchInput placeholder="Search by outward number, department or project..." />
+        <TableSearchInput placeholder="Search by outward #, department, project, location, kitchen or billing..." />
         <UrlSelectFilter
           paramKey="status"
           placeholder="All Statuses"
@@ -103,6 +117,15 @@ export default async function StockOutwardListPage({
             options={departments
               .filter((d) => d.department)
               .map((d) => ({ value: d.department as string, label: d.department as string }))}
+          />
+        )}
+        {kitchens.length > 0 && (
+          <UrlSelectFilter
+            paramKey="kitchen"
+            placeholder="All Kitchens"
+            options={kitchens
+              .filter((k) => k.kitchen)
+              .map((k) => ({ value: k.kitchen as string, label: k.kitchen as string }))}
           />
         )}
       </div>

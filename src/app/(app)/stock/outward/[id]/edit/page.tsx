@@ -113,6 +113,7 @@ export default async function EditStockOutwardPage({
             unit: line.unit,
             batchNumber: line.batchNumber ?? "",
             serialNumber: line.serialNumber ?? "",
+            crates: line.crates ?? undefined,
           })),
         }}
       />

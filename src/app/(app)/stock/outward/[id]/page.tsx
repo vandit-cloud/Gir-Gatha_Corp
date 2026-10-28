@@ -121,6 +121,7 @@ export default async function StockOutwardDetailPage({
                   <TableHead>Unit</TableHead>
                   <TableHead>Batch #</TableHead>
                   <TableHead>Serial #</TableHead>
+                  <TableHead>Crates</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -139,6 +140,7 @@ export default async function StockOutwardDetailPage({
                     <TableCell>{line.unit}</TableCell>
                     <TableCell>{line.batchNumber ?? "—"}</TableCell>
                     <TableCell>{line.serialNumber ?? "—"}</TableCell>
+                    <TableCell className="tabular-nums">{line.crates ?? "—"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

@@ -12,6 +12,9 @@ export type OutwardRow = {
   date: string;
   department: string | null;
   project: string | null;
+  location: string | null;
+  kitchen: string | null;
+  billingAddress: string | null;
   warehouseName: string;
   status: string;
   requestedByName: string;
@@ -38,6 +41,26 @@ const columns: ColumnDef<OutwardRow>[] = [
     header: "Department / Project",
     cell: ({ row }) =>
       [row.original.department, row.original.project].filter(Boolean).join(" / ") || "—",
+  },
+  {
+    accessorKey: "location",
+    header: "Location / Kitchen",
+    cell: ({ row }) =>
+      [row.original.location, row.original.kitchen].filter(Boolean).join(" / ") || "—",
+  },
+  {
+    accessorKey: "billingAddress",
+    header: "Billing Address",
+    // Stored as multi-line "name\naddress\nGSTIN" — show the bill-to name, full text on hover.
+    cell: ({ row }) => {
+      const billing = row.original.billingAddress?.trim();
+      if (!billing) return "—";
+      return (
+        <span title={billing} className="block max-w-[220px] truncate">
+          {billing.split("\n")[0]}
+        </span>
+      );
+    },
   },
   { accessorKey: "warehouseName", header: "Warehouse" },
   {

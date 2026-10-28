@@ -1,11 +1,18 @@
 import { z } from "zod";
 
+// Blank input means "not filled in" rather than zero crates.
+const optionalCrates = z.preprocess(
+  (v) => (v === "" || v == null ? undefined : v),
+  z.coerce.number().int("Crates must be a whole number").min(0, "Crates cannot be negative").max(100000, "Crates looks too large").optional(),
+);
+
 export const outwardItemInputSchema = z.object({
   itemId: z.string().min(1, "Item is required"),
   requestedQty: z.coerce.number().positive("Quantity must be greater than zero"),
   unit: z.string().min(1, "Unit is required"),
   batchNumber: z.string().optional(),
   serialNumber: z.string().optional(),
+  crates: optionalCrates,
 });
 
 export const createOutwardSchema = z.object({
@@ -22,11 +29,7 @@ export const createOutwardSchema = z.object({
   sealNumber: z.string().optional(),
   location: z.string().optional(),
   kitchen: z.string().optional(),
-  // Blank input means "not filled in" rather than zero crates.
-  crates: z.preprocess(
-    (v) => (v === "" || v == null ? undefined : v),
-    z.coerce.number().int("Crates must be a whole number").min(0, "Crates cannot be negative").max(100000, "Crates looks too large").optional(),
-  ),
+  crates: optionalCrates,
   setTemp: z.string().optional(),
   displayTemp: z.string().optional(),
   departureTemp: z.string().optional(),

@@ -476,6 +476,8 @@ model StockOutwardItem {
   unit                 String
   batchNumber          String?
   serialNumber         String?
+  /// Crates used for this line; the slip's StockOutward.crates is kept as the sum of these.
+  crates               Int?
 
   @@index([outwardId])
   @@index([itemId])

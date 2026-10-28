@@ -52,18 +52,23 @@ type AddressOption = { id: string; address: string };
 type AddressFieldName = "billingAddress" | "deliveryAddress";
 
 const NONE = "__none__";
-/** Outward lines are counted in crates unless the user picks another unit for the line. */
-const DEFAULT_OUTWARD_UNIT = "CRATES";
 
 type OutwardFormInput = z.input<typeof createOutwardSchema>;
+
+/** Units are stored upper-cased so "kg" and "KG" are one option. */
+function normalizeUnit(unit: string) {
+  return unit.trim().toUpperCase();
+}
 
 function emptyLine() {
   return {
     itemId: "",
     requestedQty: 0,
-    unit: DEFAULT_OUTWARD_UNIT,
+    // Filled from the item's own unit once an item is picked.
+    unit: "",
     batchNumber: "",
     serialNumber: "",
+    crates: undefined,
   };
 }
 
@@ -88,9 +93,10 @@ export function OutwardForm({
 }) {
   const router = useRouter();
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
-  // Crates first, then every unit used by the item master (KG, PCS, ...), upper-cased and de-duplicated.
+  // Every unit used by the item master (KG, PCS, ...), upper-cased and de-duplicated.
+  // Crates are counted in their own column, not as a unit.
   const unitOptions = useMemo(
-    () => [...new Set([DEFAULT_OUTWARD_UNIT, ...items.map((i) => i.unit.trim().toUpperCase()).filter(Boolean)])],
+    () => [...new Set(items.map((i) => normalizeUnit(i.unit)).filter(Boolean))],
     [items],
   );
 
@@ -100,6 +106,7 @@ export function OutwardForm({
     handleSubmit,
     watch,
     setValue,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<OutwardFormInput, unknown, CreateOutwardInput>({
     resolver: zodResolver(createOutwardSchema),
@@ -204,6 +211,31 @@ export function OutwardForm({
 
   function handleItemChange(index: number, itemId: string) {
     setValue(`items.${index}.itemId`, itemId);
+    const item = itemMap.get(itemId);
+    if (item) setValue(`items.${index}.unit`, normalizeUnit(item.unit));
+  }
+
+  /**
+   * Keeps the challan's Crates field equal to the sum of the line crates. Only called when a
+   * line's crates change (or a row with crates is removed), so a hand-typed total on a slip
+   * without per-line crates is left alone.
+   */
+  function syncChallanCrates() {
+    const lineCrates = (getValues("items") ?? [])
+      .map((line) => line.crates)
+      .filter((v) => v !== "" && v != null)
+      .map(Number)
+      .filter((n) => Number.isFinite(n));
+    setValue("crates", lineCrates.length ? lineCrates.reduce((sum, n) => sum + n, 0) : "", {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  }
+
+  function removeLine(index: number) {
+    const hadCrates = getValues(`items.${index}.crates`);
+    remove(index);
+    if (hadCrates !== "" && hadCrates != null) syncChallanCrates();
   }
 
   async function onSubmit(data: CreateOutwardInput) {
@@ -367,7 +399,14 @@ export function OutwardForm({
             </Field>
             <Field>
               <FieldLabel htmlFor="crates">Crates</FieldLabel>
-              <Input id="crates" type="number" min="0" step="1" {...register("crates")} />
+              <Input
+                id="crates"
+                type="number"
+                min="0"
+                step="1"
+                placeholder="Total from line items"
+                {...register("crates")}
+              />
               <FieldError errors={[errors.crates]} />
             </Field>
             <Field>
@@ -407,6 +446,7 @@ export function OutwardForm({
                   <TableHead className="w-32">Unit</TableHead>
                   <TableHead className="w-32">Batch #</TableHead>
                   <TableHead className="w-32">Serial #</TableHead>
+                  <TableHead className="w-24">Crates</TableHead>
                   <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
@@ -481,12 +521,21 @@ export function OutwardForm({
                         <Input {...register(`items.${index}.serialNumber`)} />
                       </TableCell>
                       <TableCell>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="1"
+                          {...register(`items.${index}.crates`, { onChange: syncChallanCrates })}
+                        />
+                        <FieldError errors={[errors.items?.[index]?.crates]} />
+                      </TableCell>
+                      <TableCell>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
                           disabled={fields.length === 1}
-                          onClick={() => remove(index)}
+                          onClick={() => removeLine(index)}
                         >
                           <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>
