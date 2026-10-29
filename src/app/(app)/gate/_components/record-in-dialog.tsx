@@ -64,6 +64,8 @@ export function RecordInDialog({
       supplierId: null,
       purpose: null,
       material: null,
+      quantity: "",
+      quantityUnit: "KG",
       remarks: null,
     },
   });
@@ -171,6 +173,26 @@ export function RecordInDialog({
             <div className="space-y-1.5">
               <Label>Material</Label>
               <Input {...register("material")} placeholder="e.g. Vegetables" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-[2fr_1fr] gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="gate-quantity">Quantity *</Label>
+              <Input
+                id="gate-quantity"
+                type="number"
+                step="any"
+                min="0"
+                placeholder="e.g. 500"
+                {...register("quantity")}
+              />
+              {errors.quantity && <p className="text-sm text-destructive">{errors.quantity.message}</p>}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="gate-quantity-unit">Unit *</Label>
+              <Input id="gate-quantity-unit" placeholder="KG" {...register("quantityUnit")} />
+              {errors.quantityUnit && <p className="text-sm text-destructive">{errors.quantityUnit.message}</p>}
             </div>
           </div>
 

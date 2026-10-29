@@ -69,6 +69,8 @@ export async function recordVehicleInAction(
           supplierId: data.supplierId ?? undefined,
           purpose: data.purpose ?? undefined,
           material: data.material ?? undefined,
+          quantity: data.quantity,
+          quantityUnit: data.quantityUnit,
           securityStaffId: user.id,
           remarks: data.remarks ?? undefined,
           timeIn: new Date(),

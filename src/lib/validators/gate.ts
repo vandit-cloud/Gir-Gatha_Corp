@@ -19,6 +19,12 @@ export const recordVehicleInSchema = z.object({
     .transform((v) => (v ? v : null)),
   purpose: optionalText(300),
   material: optionalText(300),
+  // Blank input must fail as "required" rather than coerce to zero.
+  quantity: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : v),
+    z.coerce.number({ message: "Quantity is required." }).min(0, "Quantity cannot be negative."),
+  ),
+  quantityUnit: z.string().trim().min(1, "Unit is required.").max(20),
   remarks: optionalText(1000),
 });
 

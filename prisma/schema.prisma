@@ -823,6 +823,9 @@ model VehicleGateEntry {
   supplier        Supplier?  @relation(fields: [supplierId], references: [id])
   purpose         String?
   material        String?
+  /// Quantity on the vehicle as written by security at the gate (not tied to stock).
+  quantity        Decimal?   @db.Decimal(14, 3)
+  quantityUnit    String?
   timeIn          DateTime   @default(now())
   securityStaffId String
   securityStaff   User       @relation(fields: [securityStaffId], references: [id])

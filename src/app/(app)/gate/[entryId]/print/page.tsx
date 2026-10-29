@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { format } from "date-fns";
 import { requirePermission } from "@/lib/auth/guard";
 import { CompanyLetterhead } from "@/components/shared/company-brand";
-import { getGateEntryForPrint } from "@/lib/services/gate";
+import { gateQuantityLabel, getGateEntryForPrint } from "@/lib/services/gate";
 import { PrintButton } from "./print-button";
 
 export const metadata = { title: "Gate Pass" };
@@ -65,6 +65,10 @@ export default async function GatePassPrintPage({
             <div>
               <dt className="text-muted-foreground">Material</dt>
               <dd className="font-medium">{entry.material ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Quantity</dt>
+              <dd className="font-medium">{gateQuantityLabel(entry) ?? "—"}</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Time In</dt>

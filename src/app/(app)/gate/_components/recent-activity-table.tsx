@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
 import type { GateActivityRow } from "@/lib/services/gate";
+import { GateItemsCell } from "./gate-items-cell";
 
 export function RecentActivityTable({
   rows,
@@ -52,8 +53,17 @@ export function RecentActivityTable({
     { accessorKey: "driverName", header: "Driver" },
     {
       accessorKey: "detail",
-      header: "Purpose / Destination",
+      header: "Purpose / Qty / Destination",
       cell: ({ row }) => row.original.detail ?? "—",
+    },
+    {
+      id: "items",
+      header: "Items",
+      cell: ({ row }) => (
+        <div className="whitespace-normal">
+          <GateItemsCell docs={row.original.stockDocs} />
+        </div>
+      ),
     },
     {
       accessorKey: "eventTime",

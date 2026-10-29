@@ -10,6 +10,8 @@ import {
   getDriverOptions,
   getSupplierOptions,
   getRecentGateActivity,
+  getGateVisitStock,
+  gateQuantityLabel,
 } from "@/lib/services/gate";
 import { gateActivityFilterSchema } from "@/lib/validators/gate";
 import { paginationMeta } from "@/lib/validators/common";
@@ -56,6 +58,9 @@ export default async function GatePage({
   );
   const recordInDrivers = drivers.filter((d) => !insideDriverIds.has(d.id));
 
+  const insideStock = await getGateVisitStock(
+    insideEntries.map((r) => ({ id: r.id, vehicleId: r.vehicleId, timeIn: r.timeIn, timeOut: null })),
+  );
   const insideRows = insideEntries.map((r) => ({
     id: r.id,
     gateEntryNumber: r.gateEntryNumber,
@@ -66,7 +71,9 @@ export default async function GatePage({
     supplierName: r.supplier?.companyName ?? null,
     purpose: r.purpose,
     material: r.material,
+    quantity: gateQuantityLabel(r),
     timeIn: r.timeIn,
+    stock: insideStock.get(r.id) ?? { incoming: [], outgoing: [] },
   }));
 
   return (

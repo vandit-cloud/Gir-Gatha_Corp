@@ -13,7 +13,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { RecordOutDialog } from "./record-out-dialog";
+import { GateItemsCell } from "./gate-items-cell";
 import { Printer, Inbox } from "lucide-react";
+import type { GateVisitStock } from "@/lib/services/gate";
 
 export type InsideRow = {
   id: string;
@@ -25,7 +27,9 @@ export type InsideRow = {
   supplierName: string | null;
   purpose: string | null;
   material: string | null;
+  quantity: string | null;
   timeIn: Date;
+  stock: GateVisitStock;
 };
 
 export function CurrentlyInsideTable({
@@ -57,6 +61,8 @@ export function CurrentlyInsideTable({
             <TableHead>Driver</TableHead>
             <TableHead>Supplier</TableHead>
             <TableHead>Purpose / Material</TableHead>
+            <TableHead>Quantity</TableHead>
+            <TableHead>Items</TableHead>
             <TableHead>Time In</TableHead>
             <TableHead>Inside For</TableHead>
             <TableHead className="text-right">Actions</TableHead>
@@ -79,6 +85,17 @@ export function CurrentlyInsideTable({
               <TableCell className="text-muted-foreground">{row.supplierName ?? "—"}</TableCell>
               <TableCell className="text-muted-foreground">
                 {[row.purpose, row.material].filter(Boolean).join(" · ") || "—"}
+              </TableCell>
+              <TableCell className="font-medium tabular-nums">{row.quantity ?? "—"}</TableCell>
+              <TableCell className="align-top whitespace-normal">
+                {row.stock.incoming.length === 0 && row.stock.outgoing.length === 0 ? (
+                  <span className="text-muted-foreground">—</span>
+                ) : (
+                  <div className="space-y-3">
+                    {row.stock.incoming.length > 0 && <GateItemsCell docs={row.stock.incoming} label="Incoming" />}
+                    {row.stock.outgoing.length > 0 && <GateItemsCell docs={row.stock.outgoing} label="Outgoing" />}
+                  </div>
+                )}
               </TableCell>
               <TableCell>{format(row.timeIn, "dd MMM yyyy, HH:mm")}</TableCell>
               <TableCell className="text-muted-foreground">
