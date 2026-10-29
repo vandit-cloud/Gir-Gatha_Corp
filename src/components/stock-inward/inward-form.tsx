@@ -118,6 +118,7 @@ export function InwardForm({
     handleSubmit,
     watch,
     setValue,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<InwardFormInput, unknown, CreateInwardInput>({
     resolver: zodResolver(createInwardSchema),
@@ -134,7 +135,7 @@ export function InwardForm({
     },
   });
 
-  const { fields, append, remove, replace } = useFieldArray({ control, name: "items" });
+  const { fields, append, remove } = useFieldArray({ control, name: "items" });
 
   const supplierId = watch("supplierId");
   const purchaseOrderId = watch("purchaseOrderId");
@@ -153,6 +154,12 @@ export function InwardForm({
     );
   }
 
+  /** The selected PO's line for an item, so a manually picked item is received against it. */
+  function poLineFor(poId: string | null | undefined, itemId: string) {
+    if (!poId || !itemId) return undefined;
+    return purchaseOrders.find((p) => p.id === poId)?.items.find((line) => line.itemId === itemId);
+  }
+
   // Set when the PO is filled in automatically on load, so the saved line items are kept.
   const keepLinesForPoRef = useRef<string | null>(null);
 
@@ -167,38 +174,24 @@ export function InwardForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Prefill line items from the selected PO's remaining (unreceived) quantities.
+  // Items and quantities are entered by the user, never copied from the PO. When the PO
+  // changes, re-link the lines already entered to the new PO's lines (or unlink them).
   useEffect(() => {
-    if (!purchaseOrderId) return;
-    if (keepLinesForPoRef.current === purchaseOrderId) {
+    if (purchaseOrderId && keepLinesForPoRef.current === purchaseOrderId) {
       keepLinesForPoRef.current = null;
       return;
     }
-    const po = purchaseOrders.find((p) => p.id === purchaseOrderId);
-    if (!po) return;
-    const lines = po.items
-      .filter((line) => line.remainingQty > 0)
-      .map((line) => {
-        const item = itemMap.get(line.itemId);
-        return {
-          itemId: line.itemId,
-          poItemId: line.poItemId,
-          quantity: line.remainingQty,
-          unit: item?.unit ?? "",
-          batchNumber: "",
-          serialNumber: "",
-          expiryDate: null,
-          rate: line.rate,
-          taxPercent: line.taxPercent,
-        };
-      });
-    if (lines.length > 0) replace(lines);
+    getValues("items").forEach((line, index) => {
+      setValue(`items.${index}.poItemId`, poLineFor(purchaseOrderId, line.itemId)?.poItemId ?? null);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [purchaseOrderId]);
 
   function handleItemChange(index: number, itemId: string) {
     setValue(`items.${index}.itemId`, itemId);
     const item = itemMap.get(itemId);
+    const poLine = poLineFor(purchaseOrderId, itemId);
+    setValue(`items.${index}.poItemId`, poLine?.poItemId ?? null);
     if (item) {
       setValue(`items.${index}.unit`, item.unit);
       // Only prefill master values the line schema will accept; an invalid (e.g. negative)
@@ -207,6 +200,11 @@ export function InwardForm({
       const tax = item.taxPercent;
       setValue(`items.${index}.rate`, price != null && price >= 0 ? price : null);
       setValue(`items.${index}.taxPercent`, tax != null && tax >= 0 && tax <= 100 ? tax : null);
+    }
+    // An item on the PO is received at the PO's agreed rate.
+    if (poLine) {
+      setValue(`items.${index}.rate`, poLine.rate);
+      setValue(`items.${index}.taxPercent`, poLine.taxPercent);
     }
   }
 
@@ -274,7 +272,7 @@ export function InwardForm({
                   value={field.value ?? NONE}
                   onValueChange={(v) => {
                     field.onChange(v === NONE ? null : v);
-                    // Auto-select the supplier's latest receivable PO, which in turn prefills the line items.
+                    // Auto-select the supplier's latest receivable PO; line items stay as the user entered them.
                     setValue("purchaseOrderId", latestReceivablePO(v === NONE ? null : v)?.id ?? null);
                   }}
                 >
