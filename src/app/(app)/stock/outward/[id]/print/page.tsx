@@ -35,6 +35,7 @@ export default async function PrintStockOutwardPage({
   if (!outward) notFound();
 
   const totalQty = outward.items.reduce((sum, i) => sum + Number(i.requestedQty), 0);
+  const totalCrates = outward.items.reduce((sum, i) => sum + (i.crates ?? 0), 0);
   const qty = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 
   const challanDetails: [string, string | null | undefined][] = [
@@ -126,12 +127,13 @@ export default async function PrintStockOutwardPage({
             {(
               [
                 ["Sr", "5%"],
-                ["Product Code", "12%"],
-                ["Item", "27%"],
-                ["UOM", "9%"],
-                ["Qty Supplied", "16%"],
-                ["Qty Rejected", "12%"],
-                ["Remarks", "19%"],
+                ["Product Code", "11%"],
+                ["Item", "25%"],
+                ["UOM", "8%"],
+                ["Qty Supplied", "14%"],
+                ["Crates", "9%"],
+                ["Qty Rejected", "11%"],
+                ["Remarks", "17%"],
               ] as const
             ).map(([h, width]) => (
               <th
@@ -152,6 +154,7 @@ export default async function PrintStockOutwardPage({
               <td className={`${cell} px-2 py-1 font-medium`}>{line.item.name}</td>
               <td className={`${cell} px-2 py-1 text-center uppercase`}>{line.unit}</td>
               <td className={`${cell} px-2 py-1 text-left font-medium tabular-nums`}>{qty(Number(line.requestedQty))}</td>
+              <td className={`${cell} px-2 py-1 text-center tabular-nums`}>{line.crates ?? ""}</td>
               <td className={`${cell} px-2 py-1`} />
               <td className={`${cell} px-2 py-1`} />
             </tr>
@@ -163,6 +166,7 @@ export default async function PrintStockOutwardPage({
               Total
             </td>
             <td className={`${cell} px-2 py-1.5 text-left tabular-nums`}>{qty(totalQty)}</td>
+            <td className={`${cell} px-2 py-1.5 text-center tabular-nums`}>{totalCrates || ""}</td>
             <td className={cell} />
             <td className={cell} />
           </tr>
