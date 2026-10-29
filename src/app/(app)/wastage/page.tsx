@@ -50,13 +50,14 @@ export default async function WastagePage({
       : {}),
   };
 
-  const [total, records, items, warehouses] = await Promise.all([
+  const [total, records, items, warehouses, vendors] = await Promise.all([
     prisma.wastage.count({ where }),
     prisma.wastage.findMany({
       where,
       include: {
         item: { select: { name: true, unit: true } },
         warehouse: { select: { name: true } },
+        supplier: { select: { companyName: true } },
         batch: { select: { batchNumber: true } },
         recordedBy: { select: { name: true } },
         approvals: { orderBy: { requestedAt: "desc" }, take: 1, select: { decision: true } },
@@ -68,6 +69,11 @@ export default async function WastagePage({
     }),
     prisma.item.findMany({ select: { id: true, name: true, unit: true, warehouseId: true }, orderBy: { name: "asc" } }),
     prisma.warehouse.findMany({ select: { id: true, name: true, code: true }, orderBy: { name: "asc" } }),
+    prisma.supplier.findMany({
+      where: { status: "ACTIVE" },
+      select: { id: true, companyName: true },
+      orderBy: { companyName: "asc" },
+    }),
   ]);
 
   const rows = records.map((r) => ({
@@ -78,6 +84,7 @@ export default async function WastagePage({
     itemName: r.item.name,
     itemUnit: r.item.unit,
     warehouseName: r.warehouse?.name ?? null,
+    vendorName: r.supplier?.companyName ?? null,
     batchNumber: r.batch?.batchNumber ?? null,
     quantity: Number(r.quantity),
     reason: r.reason,
@@ -97,6 +104,7 @@ export default async function WastagePage({
               trigger={<Button>Record Disposal</Button>}
               itemOptions={items}
               warehouseOptions={warehouses}
+              vendorOptions={vendors}
             />
           ) : undefined
         }

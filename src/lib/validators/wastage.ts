@@ -22,6 +22,7 @@ export const GRADE_LABELS: Record<string, string> = {
 export const warehouseWastageSchema = z.object({
   itemId: z.string().min(1, "Item is required."),
   warehouseId: z.string().min(1, "Warehouse is required."),
+  supplierId: z.string().optional().nullable(),
   grade: z.nativeEnum(Grade, { message: "Grade is required." }),
   quantity: z.coerce.number().positive("Quantity must be greater than zero."),
   reason: z.nativeEnum(WastageReason, { message: "Reason is required." }),

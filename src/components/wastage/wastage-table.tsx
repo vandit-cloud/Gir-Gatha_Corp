@@ -15,6 +15,7 @@ export type WastageRow = {
   itemName: string;
   itemUnit: string;
   warehouseName: string | null;
+  vendorName: string | null;
   batchNumber: string | null;
   quantity: number;
   reason: string;
@@ -42,6 +43,11 @@ export function WastageTable({ rows, pagination }: { rows: WastageRow[]; paginat
         accessorKey: "warehouseName",
         header: "Warehouse",
         cell: ({ row }) => row.original.warehouseName ?? "—",
+      },
+      {
+        accessorKey: "vendorName",
+        header: "Vendor",
+        cell: ({ row }) => row.original.vendorName ?? "—",
       },
       {
         accessorKey: "batchNumber",

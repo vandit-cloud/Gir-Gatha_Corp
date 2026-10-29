@@ -85,6 +85,11 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
     const warehouse = await prisma.warehouse.findUnique({ where: { id: data.warehouseId }, select: { id: true } });
     if (!warehouse) throw new Error("Warehouse not found.");
 
+    if (data.supplierId) {
+      const supplier = await prisma.supplier.findUnique({ where: { id: data.supplierId }, select: { id: true } });
+      if (!supplier) throw new Error("Vendor not found.");
+    }
+
     const date = new Date(data.date);
     if (Number.isNaN(date.getTime())) throw new Error("Invalid date.");
 
@@ -112,6 +117,7 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
           stage: "WAREHOUSE",
           itemId: data.itemId,
           warehouseId: data.warehouseId,
+          supplierId: data.supplierId || null,
           quantity: data.quantity,
           reason: data.reason,
           disposalMethod: data.disposalMethod || null,

@@ -206,6 +206,7 @@ model Supplier {
   procurements       Procurement[]
   procurementBatches ProcurementBatch[]
   unloadings         Unloading[]
+  wastages           Wastage[]
 
   @@index([status])
 }
@@ -1398,6 +1399,8 @@ model Wastage {
   item           Item              @relation(fields: [itemId], references: [id])
   warehouseId    String?
   warehouse      Warehouse?        @relation(fields: [warehouseId], references: [id])
+  supplierId     String?
+  supplier       Supplier?         @relation(fields: [supplierId], references: [id])
   quantity       Decimal           @db.Decimal(14, 3)
   reason         WastageReason
   disposalMethod String?

@@ -31,6 +31,9 @@ import {
 
 type ItemOption = { id: string; name: string; unit: string; warehouseId: string | null };
 type WarehouseOption = { id: string; name: string; code: string };
+type VendorOption = { id: string; companyName: string };
+
+const NONE = "__none__";
 
 type FormInput = z.input<typeof warehouseWastageSchema>;
 type FormOutput = z.output<typeof warehouseWastageSchema>;
@@ -39,10 +42,12 @@ export function RecordWastageDialog({
   trigger,
   itemOptions,
   warehouseOptions,
+  vendorOptions,
 }: {
   trigger: ReactNode;
   itemOptions: ItemOption[];
   warehouseOptions: WarehouseOption[];
+  vendorOptions: VendorOption[];
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -62,6 +67,7 @@ export function RecordWastageDialog({
     defaultValues: {
       itemId: "",
       warehouseId: "",
+      supplierId: null,
       grade: Grade.RAW,
       quantity: 0,
       disposalMethod: "",
@@ -189,6 +195,29 @@ export function RecordWastageDialog({
                 )}
               />
               {errors.warehouseId && <p className="text-sm text-destructive">{errors.warehouseId.message}</p>}
+            </div>
+
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <Label htmlFor="wastage-vendor">Vendor (optional)</Label>
+              <Controller
+                control={control}
+                name="supplierId"
+                render={({ field }) => (
+                  <Select value={field.value ?? NONE} onValueChange={(v) => field.onChange(v === NONE ? null : v)}>
+                    <SelectTrigger id="wastage-vendor" className="w-full">
+                      <SelectValue placeholder="Select vendor" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>None</SelectItem>
+                      {vendorOptions.map((v) => (
+                        <SelectItem key={v.id} value={v.id}>
+                          {v.companyName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
             </div>
 
             <div className="flex flex-col gap-1.5">
