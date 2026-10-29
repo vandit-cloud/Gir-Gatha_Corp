@@ -1,6 +1,6 @@
 "use server";
 
-import { GradeLedgerTxnType } from "@prisma/client";
+import { Prisma, GradeLedgerTxnType, LedgerTxnType, type Grade } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth/guard";
 import { assertSeparateApprover } from "@/lib/services/approval-policy";
@@ -10,7 +10,7 @@ import type { ActionResult } from "@/lib/validators/common";
 import { actionError } from "@/lib/validators/common";
 import { warehouseWastageSchema, wastageDecisionSchema } from "@/lib/validators/wastage";
 import { applyGradeStockMovement, getItemGradeStock } from "@/lib/services/produce-inventory";
-import { isNegativeStockAllowed } from "@/lib/services/inventory";
+import { applyStockMovement, getWarehouseStock, isNegativeStockAllowed } from "@/lib/services/inventory";
 import { nextDocumentNumber } from "@/lib/numbering";
 import { notifyRoleByName } from "@/lib/services/notifications";
 
@@ -20,21 +20,45 @@ import { notifyRoleByName } from "@/lib/services/notifications";
 // sorting-floor wastage in sorting-actions.ts).
 const HIGH_WASTAGE_RATIO = 0.25;
 
+export type DisposableStock = {
+  /** Total stock of the item in the warehouse (ItemWarehouseStock). */
+  total: number;
+  grades: { grade: string; quantity: number }[];
+  /** Stock not split into any grade, e.g. received through Stock Inward rather than sorting. */
+  ungraded: number;
+};
+
 /**
- * Returns the current grade-wise stock balance for an item at a warehouse, so
- * the "Record Disposal" form can show available stock as the user picks a
- * grade (and the server-side check in `createWarehouseWastageAction` above
- * repeats this against the same source of truth at submit time).
+ * Stock a disposal can draw on: the item's grade balances plus the ungraded
+ * remainder of its warehouse total. Stock Inward only raises the total, so an
+ * item that never went through sorting has all of its stock ungraded.
+ */
+async function getDisposableStock(itemId: string, warehouseId: string): Promise<DisposableStock> {
+  const [grades, total] = await Promise.all([
+    getItemGradeStock(itemId, warehouseId),
+    getWarehouseStock(prisma, itemId, warehouseId),
+  ]);
+  const graded = grades.reduce((sum, g) => sum + Math.max(g.quantity, 0), 0);
+  return { total: Number(total), grades, ungraded: Math.max(Number(total) - graded, 0) };
+}
+
+function gradeBalance(stock: DisposableStock, grade: Grade) {
+  return Math.max(stock.grades.find((g) => g.grade === grade)?.quantity ?? 0, 0);
+}
+
+/**
+ * Returns the item's stock at a warehouse (total, per grade and ungraded), so
+ * the "Record Disposal" form can show what is available and what will remain;
+ * `createWarehouseWastageAction` repeats the check at submit time.
  */
 export async function getItemGradeBalancesAction(
   itemId: string,
   warehouseId: string,
-): Promise<ActionResult<{ grade: string; quantity: number }[]>> {
+): Promise<ActionResult<DisposableStock>> {
   try {
     await requirePermission("WASTAGE_VIEW");
-    if (!itemId || !warehouseId) return { ok: true, data: [] };
-    const balances = await getItemGradeStock(itemId, warehouseId);
-    return { ok: true, data: balances };
+    if (!itemId || !warehouseId) return { ok: true, data: { total: 0, grades: [], ungraded: 0 } };
+    return { ok: true, data: await getDisposableStock(itemId, warehouseId) };
   } catch (error) {
     return actionError(error);
   }
@@ -44,10 +68,11 @@ export async function getItemGradeBalancesAction(
  * Records a standalone warehouse disposal (dumping stock already in
  * inventory — `Wastage.stage = WAREHOUSE`), as opposed to sorting-floor
  * waste which `submitSortingAction` creates automatically. Validates the
- * requested quantity against the real grade balance (via
- * `getItemGradeStock`) before attempting the movement, then decrements the
- * chosen grade through `applyGradeStockMovement` with
- * `transactionType: DISPOSAL`.
+ * requested quantity against the chosen grade's balance plus the item's
+ * ungraded stock, then decrements the grade first (`applyGradeStockMovement`,
+ * `DISPOSAL`) and takes any remainder from ungraded stock
+ * (`applyStockMovement`, `DAMAGED_DISPOSED`). Either way the item's total
+ * inventory (Item.currentStock / warehouse stock) drops by the full quantity.
  */
 export async function createWarehouseWastageAction(input: unknown): Promise<ActionResult<{ id: string }>> {
   try {
@@ -63,16 +88,21 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
     const date = new Date(data.date);
     if (Number.isNaN(date.getTime())) throw new Error("Invalid date.");
 
-    const balances = await getItemGradeStock(data.itemId, data.warehouseId);
-    const available = balances.find((b) => b.grade === data.grade)?.quantity ?? 0;
+    const stock = await getDisposableStock(data.itemId, data.warehouseId);
+    const gradeAvailable = gradeBalance(stock, data.grade);
+    const available = gradeAvailable + stock.ungraded;
     if (data.quantity > available) {
       const allowNegative = await isNegativeStockAllowed();
       if (!allowNegative) {
         throw new Error(
-          `Insufficient ${data.grade} stock for ${item.name}: available ${available.toLocaleString()}, requested ${data.quantity.toLocaleString()}.`,
+          `Insufficient stock for ${item.name}: available ${available.toLocaleString()}, requested ${data.quantity.toLocaleString()}.`,
         );
       }
     }
+    // Take from the chosen grade first; the rest comes out of ungraded stock.
+    const quantity = new Prisma.Decimal(data.quantity);
+    const fromGrade = Prisma.Decimal.min(quantity, gradeAvailable);
+    const fromUngraded = quantity.minus(fromGrade);
 
     const created = await prisma.$transaction(async (tx) => {
       const wastageNumber = await nextDocumentNumber(tx, "WASTAGE");
@@ -91,19 +121,34 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
         },
       });
 
-      await applyGradeStockMovement(tx, {
-        itemId: data.itemId,
-        warehouseId: data.warehouseId,
-        grade: data.grade,
-        transactionType: GradeLedgerTxnType.DISPOSAL,
-        direction: "DECREASE",
-        quantity: data.quantity,
-        referenceType: "WASTAGE",
-        referenceId: wastage.id,
-        referenceNumber: wastageNumber,
-        userId: user.id,
-        reason: data.reason,
-      });
+      if (fromGrade.gt(0)) {
+        await applyGradeStockMovement(tx, {
+          itemId: data.itemId,
+          warehouseId: data.warehouseId,
+          grade: data.grade,
+          transactionType: GradeLedgerTxnType.DISPOSAL,
+          direction: "DECREASE",
+          quantity: fromGrade,
+          referenceType: "WASTAGE",
+          referenceId: wastage.id,
+          referenceNumber: wastageNumber,
+          userId: user.id,
+          reason: data.reason,
+        });
+      }
+      if (fromUngraded.gt(0)) {
+        await applyStockMovement(tx, {
+          itemId: data.itemId,
+          warehouseId: data.warehouseId,
+          transactionType: LedgerTxnType.DAMAGED_DISPOSED,
+          quantity: fromUngraded,
+          referenceType: "WASTAGE",
+          referenceId: wastage.id,
+          referenceNumber: wastageNumber,
+          userId: user.id,
+          reason: data.reason,
+        });
+      }
 
       // Disposal takes effect immediately (inventory must reflect real-world
       // stock right away), but a Store Manager still reviews the record after

@@ -23,7 +23,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { warehouseWastageSchema, WASTE_REASON_LABELS, GRADE_LABELS } from "@/lib/validators/wastage";
-import { createWarehouseWastageAction, getItemGradeBalancesAction } from "@/lib/actions/wastage-actions";
+import {
+  createWarehouseWastageAction,
+  getItemGradeBalancesAction,
+  type DisposableStock,
+} from "@/lib/actions/wastage-actions";
 
 type ItemOption = { id: string; name: string; unit: string; warehouseId: string | null };
 type WarehouseOption = { id: string; name: string; code: string };
@@ -43,7 +47,7 @@ export function RecordWastageDialog({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [balances, setBalances] = useState<{ grade: string; quantity: number }[]>([]);
+  const [stock, setStock] = useState<DisposableStock | null>(null);
 
   const {
     register,
@@ -69,23 +73,28 @@ export function RecordWastageDialog({
   const itemId = watch("itemId");
   const warehouseId = watch("warehouseId");
   const grade = watch("grade");
+  const quantity = Number(watch("quantity")) || 0;
   const selectedItem = itemOptions.find((i) => i.id === itemId);
 
   useEffect(() => {
     if (!itemId || !warehouseId) {
-      setBalances([]);
+      setStock(null);
       return;
     }
     let cancelled = false;
     getItemGradeBalancesAction(itemId, warehouseId).then((result) => {
-      if (!cancelled && result.ok) setBalances(result.data);
+      if (!cancelled && result.ok) setStock(result.data);
     });
     return () => {
       cancelled = true;
     };
   }, [itemId, warehouseId]);
 
-  const available = balances.find((b) => b.grade === grade)?.quantity;
+  // Matches the server: the chosen grade first, then stock not split into grades.
+  const gradeQty = Math.max(stock?.grades.find((b) => b.grade === grade)?.quantity ?? 0, 0);
+  const available = stock ? gradeQty + stock.ungraded : 0;
+  const unit = selectedItem?.unit ?? "";
+  const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 3 });
 
   function handleItemChange(value: string) {
     setValue("itemId", value);
@@ -123,8 +132,8 @@ export function RecordWastageDialog({
         <DialogHeader>
           <DialogTitle>Record Disposal</DialogTitle>
           <DialogDescription>
-            Manually record wastage/dumping of stock already in the warehouse. This decrements the selected
-            grade&apos;s balance directly.
+            Manually record wastage/dumping of stock already in the warehouse. The quantity is deducted from
+            the item&apos;s total inventory straight away (from the selected grade first).
           </DialogDescription>
         </DialogHeader>
 
@@ -203,9 +212,14 @@ export function RecordWastageDialog({
                 )}
               />
               <p className="text-xs text-muted-foreground">
-                {itemId && warehouseId
-                  ? `Available: ${(available ?? 0).toLocaleString()} ${selectedItem?.unit ?? ""}`
-                  : "Select item and warehouse to see available stock."}
+                {!itemId || !warehouseId
+                  ? "Select item and warehouse to see available stock."
+                  : stock
+                    ? `Available: ${fmt(available)} ${unit}` +
+                      (gradeQty > 0 && stock.ungraded > 0
+                        ? ` (${GRADE_LABELS[grade] ?? grade} ${fmt(gradeQty)} + ungraded ${fmt(stock.ungraded)})`
+                        : "")
+                    : "Loading stock..."}
               </p>
             </div>
 
@@ -213,6 +227,13 @@ export function RecordWastageDialog({
               <Label htmlFor="quantity">Quantity{selectedItem ? ` (${selectedItem.unit})` : ""}</Label>
               <Input id="quantity" type="number" step="0.001" min="0" {...register("quantity")} />
               {errors.quantity && <p className="text-sm text-destructive">{errors.quantity.message}</p>}
+              {stock && quantity > 0 && (
+                <p className={`text-xs ${quantity > available ? "text-destructive" : "text-muted-foreground"}`}>
+                  {quantity > available
+                    ? `Only ${fmt(available)} ${unit} available.`
+                    : `Total stock after disposal: ${fmt(stock.total - quantity)} ${unit} (now ${fmt(stock.total)})`}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
