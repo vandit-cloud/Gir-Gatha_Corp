@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, useFieldArray, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { format } from "date-fns";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { Field, FieldLabel, FieldError, FieldDescription } from "@/components/ui/field";
 import {
   createInwardSchema,
   type CreateInwardInput,
@@ -50,6 +51,8 @@ type PoOption = {
   id: string;
   poNumber: string;
   supplierId: string;
+  /** Draft / pending POs are listed so the user can see them, but only approved ones can be received. */
+  status: string;
   items: {
     poItemId: string;
     itemId: string;
@@ -60,6 +63,12 @@ type PoOption = {
 };
 
 const NONE = "__none__";
+const RECEIVABLE_PO_STATUSES = ["APPROVED", "PARTIALLY_RECEIVED"];
+const PO_STATUS_LABEL: Record<string, string> = {
+  DRAFT: "Draft – approve to receive",
+  PENDING_APPROVAL: "Pending approval",
+  RECEIVED: "Fully received",
+};
 
 type InwardFormInput = z.input<typeof createInwardSchema>;
 
@@ -100,6 +109,7 @@ export function InwardForm({
 }) {
   const router = useRouter();
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const supplierNames = useMemo(() => new Map(suppliers.map((s) => [s.id, s.companyName])), [suppliers]);
 
   const {
     register,
@@ -111,7 +121,7 @@ export function InwardForm({
   } = useForm<InwardFormInput, unknown, CreateInwardInput>({
     resolver: zodResolver(createInwardSchema),
     defaultValues: defaultValues ?? {
-      date: new Date().toISOString().slice(0, 10),
+      date: format(new Date(), "yyyy-MM-dd"),
       supplierId: null,
       purchaseOrderId: null,
       invoiceNumber: "",
@@ -132,10 +142,37 @@ export function InwardForm({
     () => purchaseOrders.filter((po) => !supplierId || po.supplierId === supplierId),
     [purchaseOrders, supplierId],
   );
+  const hasReceivablePO = eligiblePOs.some((po) => RECEIVABLE_PO_STATUSES.includes(po.status));
+
+  /** The supplier's latest receivable PO (the list is sorted by PO number). */
+  function latestReceivablePO(forSupplierId: string | null) {
+    if (!forSupplierId) return undefined;
+    return purchaseOrders.findLast(
+      (po) => po.supplierId === forSupplierId && RECEIVABLE_PO_STATUSES.includes(po.status),
+    );
+  }
+
+  // Set when the PO is filled in automatically on load, so the saved line items are kept.
+  const keepLinesForPoRef = useRef<string | null>(null);
+
+  // A form that opens with a supplier but no PO (e.g. editing a direct inward) shows that
+  // supplier's PO straight away. Only the PO is linked; the saved lines are not replaced.
+  useEffect(() => {
+    if (purchaseOrderId) return;
+    const po = latestReceivablePO(supplierId ?? null);
+    if (!po) return;
+    keepLinesForPoRef.current = po.id;
+    setValue("purchaseOrderId", po.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Prefill line items from the selected PO's remaining (unreceived) quantities.
   useEffect(() => {
     if (!purchaseOrderId) return;
+    if (keepLinesForPoRef.current === purchaseOrderId) {
+      keepLinesForPoRef.current = null;
+      return;
+    }
     const po = purchaseOrders.find((p) => p.id === purchaseOrderId);
     if (!po) return;
     const lines = po.items
@@ -236,7 +273,8 @@ export function InwardForm({
                   value={field.value ?? NONE}
                   onValueChange={(v) => {
                     field.onChange(v === NONE ? null : v);
-                    setValue("purchaseOrderId", null);
+                    // Auto-select the supplier's latest receivable PO, which in turn prefills the line items.
+                    setValue("purchaseOrderId", latestReceivablePO(v === NONE ? null : v)?.id ?? null);
                   }}
                 >
                   <SelectTrigger className="w-full">
@@ -263,22 +301,44 @@ export function InwardForm({
               render={({ field }) => (
                 <Select
                   value={field.value ?? NONE}
-                  onValueChange={(v) => field.onChange(v === NONE ? null : v)}
+                  onValueChange={(v) => {
+                    // Radix emits "" when the option list changes under the current value
+                    // (e.g. right after a supplier switch auto-selects a PO); ignore it.
+                    if (!v) return;
+                    field.onChange(v === NONE ? null : v);
+                    // Picking a PO first fills in its supplier.
+                    const po = purchaseOrders.find((p) => p.id === v);
+                    if (po && po.supplierId !== supplierId) setValue("supplierId", po.supplierId);
+                  }}
                 >
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="None (direct inward)" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={NONE}>None (direct inward)</SelectItem>
-                    {eligiblePOs.map((po) => (
-                      <SelectItem key={po.id} value={po.id}>
-                        {po.poNumber}
-                      </SelectItem>
-                    ))}
+                    {eligiblePOs.map((po) => {
+                      const receivable = RECEIVABLE_PO_STATUSES.includes(po.status) || po.id === field.value;
+                      return (
+                        <SelectItem key={po.id} value={po.id} disabled={!receivable}>
+                          {po.poNumber}
+                          {!supplierId && ` · ${supplierNames.get(po.supplierId) ?? ""}`}
+                          {!receivable && (
+                            <span className="text-muted-foreground"> ({PO_STATUS_LABEL[po.status] ?? po.status})</span>
+                          )}
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
               )}
             />
+            {supplierId && !hasReceivablePO && (
+              <FieldDescription>
+                {eligiblePOs.length === 0
+                  ? "No purchase orders for this supplier."
+                  : "This supplier's POs need approval before they can be received."}
+              </FieldDescription>
+            )}
           </Field>
 
           <Field>

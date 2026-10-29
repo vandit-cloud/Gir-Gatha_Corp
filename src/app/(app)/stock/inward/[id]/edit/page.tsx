@@ -58,7 +58,7 @@ export default async function EditStockInwardPage({
       // Keep this inward's own PO selectable even if it has since been fully received.
       where: {
         OR: [
-          { status: { in: [POStatus.APPROVED, POStatus.PARTIALLY_RECEIVED] } },
+          { status: { in: [POStatus.DRAFT, POStatus.PENDING_APPROVAL, POStatus.APPROVED, POStatus.PARTIALLY_RECEIVED] } },
           ...(inward.purchaseOrderId ? [{ id: inward.purchaseOrderId }] : []),
         ],
       },
@@ -97,6 +97,7 @@ export default async function EditStockInwardPage({
           id: po.id,
           poNumber: po.poNumber,
           supplierId: po.supplierId,
+          status: po.status,
           items: po.items.map((it) => ({
             poItemId: it.id,
             itemId: it.itemId,

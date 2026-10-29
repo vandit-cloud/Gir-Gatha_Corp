@@ -28,7 +28,8 @@ export default async function NewStockInwardPage() {
     prisma.vehicle.findMany({ orderBy: { vehicleNumber: "asc" } }),
     prisma.driver.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" } }),
     prisma.purchaseOrder.findMany({
-      where: { status: { in: [POStatus.APPROVED, POStatus.PARTIALLY_RECEIVED] } },
+      // Unapproved POs are listed (disabled) so the supplier's full PO list is visible.
+      where: { status: { in: [POStatus.DRAFT, POStatus.PENDING_APPROVAL, POStatus.APPROVED, POStatus.PARTIALLY_RECEIVED] } },
       include: { items: true },
       orderBy: { poNumber: "asc" },
     }),
@@ -58,6 +59,7 @@ export default async function NewStockInwardPage() {
           id: po.id,
           poNumber: po.poNumber,
           supplierId: po.supplierId,
+          status: po.status,
           items: po.items.map((it) => ({
             poItemId: it.id,
             itemId: it.itemId,
