@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useForm, useFieldArray, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
+import { format } from "date-fns";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
@@ -85,7 +86,7 @@ export function ProcurementForm({
     resolver: zodResolver(procurementSchema),
     defaultValues: initialValues ?? {
       supplierId: "",
-      date: new Date().toISOString().slice(0, 10),
+      date: format(new Date(), "yyyy-MM-dd"),
       warehouseId: "",
       vehicleId: "",
       driverId: "",

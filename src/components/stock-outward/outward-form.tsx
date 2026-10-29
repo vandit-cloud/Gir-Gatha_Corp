@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useForm, useFieldArray, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { format } from "date-fns";
 import { toast } from "sonner";
 import { BookmarkPlus, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -111,7 +112,7 @@ export function OutwardForm({
   } = useForm<OutwardFormInput, unknown, CreateOutwardInput>({
     resolver: zodResolver(createOutwardSchema),
     defaultValues: defaultValues ?? {
-      date: new Date().toISOString().slice(0, 10),
+      date: format(new Date(), "yyyy-MM-dd"),
       department: "",
       project: "",
       warehouseId: "",
