@@ -28,6 +28,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Field, FieldLabel, FieldError, FieldDescription } from "@/components/ui/field";
+import { ItemCombobox } from "@/components/shared/item-combobox";
 import {
   createInwardSchema,
   type CreateInwardInput,
@@ -443,21 +444,11 @@ export function InwardForm({
                   return (
                     <TableRow key={field.id}>
                       <TableCell>
-                        <Select
+                        <ItemCombobox
+                          items={items}
                           value={line?.itemId || undefined}
-                          onValueChange={(v) => handleItemChange(index, v)}
-                        >
-                          <SelectTrigger className="w-full">
-                            <SelectValue placeholder="Select item" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {items.map((i) => (
-                              <SelectItem key={i.id} value={i.id}>
-                                {i.name} ({i.sku})
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          onChange={(v) => handleItemChange(index, v)}
+                        />
                         <FieldError errors={[errors.items?.[index]?.itemId]} />
                       </TableCell>
                       <TableCell>
