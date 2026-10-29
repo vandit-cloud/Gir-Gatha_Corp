@@ -105,6 +105,7 @@ export default async function StockInwardDetailPage({
                   <TableHead>Batch #</TableHead>
                   <TableHead>Serial #</TableHead>
                   <TableHead>Expiry</TableHead>
+                  <TableHead className="text-right">Wastage</TableHead>
                   <TableHead className="text-right">Rate</TableHead>
                   <TableHead className="text-right">Tax %</TableHead>
                   <TableHead className="text-right">Total</TableHead>
@@ -125,6 +126,9 @@ export default async function StockInwardDetailPage({
                     <TableCell>{line.serialNumber ?? "—"}</TableCell>
                     <TableCell>
                       {line.expiryDate ? format(line.expiryDate, "dd MMM yyyy") : "—"}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {Number(line.wastageQty) > 0 ? Number(line.wastageQty).toLocaleString() : "—"}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {line.rate != null ? Number(line.rate).toLocaleString() : "—"}

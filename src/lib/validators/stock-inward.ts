@@ -5,6 +5,13 @@ export const inwardItemInputSchema = z.object({
   itemId: z.string().min(1, "Item is required"),
   poItemId: z.string().optional().nullable(),
   quantity: z.coerce.number().positive("Quantity must be greater than zero"),
+  // Wasted on arrival, already taken out of `quantity` (the form deducts it as it is
+  // typed), so delivered = quantity + wastageQty. Recorded for reference only.
+  wastageQty: z.coerce
+    .number()
+    .min(0, "Wastage cannot be negative")
+    .refine((value) => hasMaxDecimals(value, 3), "Wastage can have at most 3 decimal places")
+    .default(0),
   unit: z.string().min(1, "Unit is required"),
   batchNumber: z.string().optional(),
   serialNumber: z.string().optional(),

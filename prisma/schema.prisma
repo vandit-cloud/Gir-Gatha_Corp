@@ -391,6 +391,8 @@ model StockInwardItem {
   poItemId     String?
   poItem       PurchaseOrderItem? @relation(fields: [poItemId], references: [id])
   quantity     Decimal            @db.Decimal(14, 3)
+  /// Wasted on arrival, already deducted from `quantity` (delivered = quantity + wastageQty).
+  wastageQty   Decimal            @default(0) @db.Decimal(14, 3)
   unit         String
   batchNumber  String?
   serialNumber String?

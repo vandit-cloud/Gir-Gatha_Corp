@@ -78,6 +78,7 @@ function emptyLine() {
     itemId: "",
     poItemId: null as string | null,
     quantity: 0,
+    wastageQty: 0,
     unit: "",
     batchNumber: "",
     serialNumber: "",
@@ -209,6 +210,21 @@ export function InwardForm({
   }
 
   const watchedItems = watch("items");
+
+  // Wastage typed on a row is taken straight out of its Quantity (500 received, 100 wasted
+  // -> 400), so Quantity is always what goes into stock. Track each row's last wastage so
+  // editing it (100 -> 150) only deducts the difference.
+  const lastWastageRef = useRef(new Map<string, number>());
+
+  function handleWastageChange(index: number, rowId: string, initialWastage: number, value: string) {
+    const previous = lastWastageRef.current.get(rowId) ?? initialWastage;
+    const next = Math.max(Number(value) || 0, 0);
+    lastWastageRef.current.set(rowId, next);
+    const quantity = Number(getValues(`items.${index}.quantity`)) || 0;
+    // Round to the 3 decimals quantities are stored with, so float drift never shows up.
+    const adjusted = Math.round((quantity + previous - next) * 1000) / 1000;
+    setValue(`items.${index}.quantity`, adjusted, { shouldValidate: true });
+  }
 
   async function onSubmit(data: CreateInwardInput) {
     const result =
@@ -425,9 +441,7 @@ export function InwardForm({
                   <TableHead className="w-32">Batch #</TableHead>
                   <TableHead className="w-32">Serial #</TableHead>
                   <TableHead className="w-40">Expiry Date</TableHead>
-                  <TableHead className="w-28">Rate</TableHead>
-                  <TableHead className="w-24">Tax %</TableHead>
-                  <TableHead className="w-28 text-right">Total</TableHead>
+                  <TableHead className="w-28">Wastage</TableHead>
                   <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
@@ -435,9 +449,7 @@ export function InwardForm({
                 {fields.map((field, index) => {
                   const line = watchedItems?.[index];
                   const quantity = Number(line?.quantity ?? 0);
-                  const rate = line?.rate != null ? Number(line.rate) : 0;
-                  const taxPercent = line?.taxPercent != null ? Number(line.taxPercent) : 0;
-                  const total = rate ? quantity * rate * (1 + taxPercent / 100) : 0;
+                  const wastageQty = Number(line?.wastageQty ?? 0);
 
                   return (
                     <TableRow key={field.id}>
@@ -471,29 +483,22 @@ export function InwardForm({
                         <Input type="date" {...register(`items.${index}.expiryDate`)} />
                       </TableCell>
                       <TableCell>
-                        {/* step="any": the schema reports too many decimals as a field error
-                            instead of the browser blocking submit with only a tooltip. */}
                         <Input
                           type="number"
-                          step="any"
+                          step="0.001"
                           min="0"
-                          {...register(`items.${index}.rate`)}
-                          aria-invalid={!!errors.items?.[index]?.rate}
+                          {...register(`items.${index}.wastageQty`, {
+                            onChange: (e) =>
+                              handleWastageChange(index, field.id, Number(field.wastageQty ?? 0), e.target.value),
+                          })}
+                          aria-invalid={!!errors.items?.[index]?.wastageQty}
                         />
-                        <FieldError errors={[errors.items?.[index]?.rate]} />
-                      </TableCell>
-                      <TableCell>
-                        <Input
-                          type="number"
-                          step="any"
-                          min="0"
-                          {...register(`items.${index}.taxPercent`)}
-                          aria-invalid={!!errors.items?.[index]?.taxPercent}
-                        />
-                        <FieldError errors={[errors.items?.[index]?.taxPercent]} />
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {total ? total.toLocaleString(undefined, { maximumFractionDigits: 2 }) : "—"}
+                        <FieldError errors={[errors.items?.[index]?.wastageQty]} />
+                        {wastageQty > 0 && (
+                          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                            Received: {(quantity + wastageQty).toLocaleString()}
+                          </p>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Button

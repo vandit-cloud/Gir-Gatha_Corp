@@ -119,6 +119,7 @@ export default async function EditStockInwardPage({
             itemId: line.itemId,
             poItemId: line.poItemId,
             quantity: Number(line.quantity),
+            wastageQty: Number(line.wastageQty),
             unit: line.unit,
             batchNumber: line.batchNumber ?? "",
             serialNumber: line.serialNumber ?? "",
