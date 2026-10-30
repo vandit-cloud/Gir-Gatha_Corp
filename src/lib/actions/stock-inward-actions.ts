@@ -35,8 +35,15 @@ function computeLineTotal(quantity: number, rate?: number | null, taxPercent?: n
  * be a line of THAT PO for the same item. Quantities are counted on the PO at
  * receipt time by receiveLinesAgainstPurchaseOrder (capped at what each PO
  * line has left), since other inwards may be received in between.
+ *
+ * `currentPoId` is the PO an edited inward is already linked to: it stays usable after
+ * another inward has fully received it, so the inward can still be edited and received.
  */
-async function assertInwardPoLinkage(tx: Prisma.TransactionClient, data: CreateInwardInput) {
+async function assertInwardPoLinkage(
+  tx: Prisma.TransactionClient,
+  data: CreateInwardInput,
+  currentPoId: string | null = null,
+) {
   const linkedLines = data.items.filter((item) => item.poItemId);
   if (!data.purchaseOrderId) {
     if (linkedLines.length > 0) throw new Error("Purchase order lines can only be used on an inward linked to that purchase order.");
@@ -45,7 +52,8 @@ async function assertInwardPoLinkage(tx: Prisma.TransactionClient, data: CreateI
 
   const po = await tx.purchaseOrder.findUnique({ where: { id: data.purchaseOrderId }, include: { items: true } });
   if (!po) throw new Error("Selected purchase order was not found.");
-  if (po.status !== POStatus.APPROVED && po.status !== POStatus.PARTIALLY_RECEIVED) {
+  const keepsFullyReceivedPo = po.status === POStatus.RECEIVED && po.id === currentPoId;
+  if (po.status !== POStatus.APPROVED && po.status !== POStatus.PARTIALLY_RECEIVED && !keepsFullyReceivedPo) {
     throw new Error(`Purchase order ${po.poNumber} is not open for receiving.`);
   }
   if (data.supplierId && data.supplierId !== po.supplierId) {
@@ -143,7 +151,7 @@ export async function updateInwardAction(
             .map((item) => ({ poItemId: item.poItemId as string, quantity: item.poReceivedQty })),
         });
       }
-      await assertInwardPoLinkage(tx, data);
+      await assertInwardPoLinkage(tx, data, existing.purchaseOrderId);
 
       // Receive the edited lines again, each counted on the PO only up to what its line has left.
       const poReceived =
@@ -359,10 +367,12 @@ export async function receiveInwardAction(id: string): Promise<ActionResult> {
       if (inward.status !== InwardStatus.APPROVED) {
         throw new Error("Only approved inwards can be marked as received.");
       }
-      // The PO may have been cancelled (or fully received) since this inward was drafted.
+      // The PO may have been cancelled since this inward was drafted. One another inward has
+      // fully received still takes this delivery: it goes into stock, the PO counts none of it.
       if (inward.purchaseOrderId) {
         const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: inward.purchaseOrderId } });
-        if (po.status !== POStatus.APPROVED && po.status !== POStatus.PARTIALLY_RECEIVED) {
+        const receivable: POStatus[] = [POStatus.APPROVED, POStatus.PARTIALLY_RECEIVED, POStatus.RECEIVED];
+        if (!receivable.includes(po.status)) {
           throw new Error(
             `Purchase order ${po.poNumber} is ${po.status.toLowerCase().replace(/_/g, " ")} and cannot be received against.`,
           );
