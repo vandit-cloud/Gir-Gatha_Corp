@@ -9,6 +9,7 @@ import { nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
 import { applyStockMovement } from "@/lib/services/inventory";
 import { receiveLinesAgainstPurchaseOrder, reverseReceiptFromPurchaseOrder } from "@/lib/services/purchase-order";
 import { repostDocumentStock } from "@/lib/services/document-stock";
+import { logInwardWastageChanges } from "@/lib/services/inward-wastage";
 import { notifyRoleByName } from "@/lib/services/notifications";
 import { validateUpload, uploadObject, getSignedDownloadUrl, deleteObject } from "@/lib/storage";
 import type { ActionResult } from "@/lib/validators/common";
@@ -205,6 +206,12 @@ export async function updateInwardAction(
           oldLines: existing.items.map((item) => ({ itemId: item.itemId, warehouseId: existing.warehouseId, quantity: item.quantity })),
           newLines: data.items.map((item) => ({ itemId: item.itemId, warehouseId: data.warehouseId, quantity: item.quantity })),
         });
+        await logInwardWastageChanges(tx, {
+          inward: { id, warehouseId: data.warehouseId, supplierId: data.supplierId || null },
+          userId: user.id,
+          before: existing.items,
+          after: data.items,
+        });
       }
     });
 
@@ -218,6 +225,7 @@ export async function updateInwardAction(
     revalidatePath(`/stock/inward/${id}`);
     revalidatePath("/stock/inward");
     revalidatePath("/dashboard");
+    revalidatePath("/wastage");
     return { ok: true, data: { id } };
   } catch (error) {
     return actionError(error);
@@ -403,6 +411,9 @@ export async function receiveInwardAction(id: string): Promise<ActionResult> {
         }
       }
 
+      // Wastage typed on a draft only becomes real once the inward is received.
+      await logInwardWastageChanges(tx, { inward, userId: user.id, before: [], after: inward.items });
+
       await tx.stockInward.update({ where: { id }, data: { status: InwardStatus.RECEIVED } });
     });
 
@@ -416,6 +427,7 @@ export async function receiveInwardAction(id: string): Promise<ActionResult> {
     revalidatePath(`/stock/inward/${id}`);
     revalidatePath("/stock/inward");
     revalidatePath("/dashboard");
+    revalidatePath("/wastage");
     return { ok: true, data: undefined };
   } catch (error) {
     return actionError(error);

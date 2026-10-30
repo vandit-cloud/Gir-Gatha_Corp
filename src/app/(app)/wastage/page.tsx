@@ -1,4 +1,4 @@
-import { Prisma, WastageReason, WastageStage } from "@prisma/client";
+import { Prisma, WastageStage } from "@prisma/client";
 import { requirePermission, hasPermission } from "@/lib/auth/guard";
 import { getSessionUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
@@ -26,8 +26,8 @@ export default async function WastagePage({
 
   const pagination = paginationSchema.parse({ page: get("page"), pageSize: get("pageSize") });
   const stage = get("stage") || "";
-  const reason = get("reason") || "";
   const itemId = get("itemId") || "";
+  const supplierId = get("supplierId") || "";
   const q = get("q")?.trim() || "";
   // Ignore malformed dates (e.g. ?dateFrom=abc) instead of passing Invalid Date to Prisma.
   const validDate = (v: string | undefined) =>
@@ -38,8 +38,9 @@ export default async function WastagePage({
   const where: Prisma.WastageWhereInput = {
     ...(q ? { wastageNumber: { contains: q, mode: "insensitive" } } : {}),
     ...(stage ? { stage: stage as WastageStage } : {}),
-    ...(reason ? { reason: reason as WastageReason } : {}),
     ...(itemId ? { itemId } : {}),
+    // Sorting-floor rows carry no vendor of their own; theirs is the procurement batch's.
+    ...(supplierId ? { OR: [{ supplierId }, { supplierId: null, batch: { supplierId } }] } : {}),
     ...(dateFrom || dateTo
       ? {
           date: {
@@ -58,10 +59,8 @@ export default async function WastagePage({
         item: { select: { name: true, unit: true } },
         warehouse: { select: { name: true } },
         supplier: { select: { companyName: true } },
-        batch: { select: { batchNumber: true } },
+        batch: { select: { supplier: { select: { companyName: true } } } },
         inward: { select: { id: true, inwardNumber: true } },
-        recordedBy: { select: { name: true } },
-        approvals: { orderBy: { requestedAt: "desc" }, take: 1, select: { decision: true } },
       },
       // date is stored at midnight, so createdAt breaks ties and keeps the newest record on top.
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
@@ -85,22 +84,17 @@ export default async function WastagePage({
     itemName: r.item.name,
     itemUnit: r.item.unit,
     warehouseName: r.warehouse?.name ?? null,
-    vendorName: r.supplier?.companyName ?? null,
-    batchNumber: r.batch?.batchNumber ?? null,
+    vendorName: r.supplier?.companyName ?? r.batch?.supplier.companyName ?? null,
     inwardId: r.inward?.id ?? null,
     inwardNumber: r.inward?.inwardNumber ?? null,
     quantity: Number(r.quantity),
-    reason: r.reason,
-    disposalMethod: r.disposalMethod,
-    recordedByName: r.recordedBy.name,
-    approvalDecision: r.approvals[0]?.decision ?? null,
   }));
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Wastage"
-        description="Sorting-floor waste (recorded automatically during grading) and manual warehouse disposals."
+        description="Date-wise log of everything wasted: inward Wastage boxes, warehouse disposals and sorting-floor waste."
         actions={
           hasPermission(user, "WASTAGE_CREATE") ? (
             <RecordWastageDialog
@@ -113,7 +107,7 @@ export default async function WastagePage({
         }
       />
 
-      <WastageFilters itemOptions={items} initial={{ itemId, dateFrom, dateTo }} />
+      <WastageFilters itemOptions={items} vendorOptions={vendors} initial={{ itemId, dateFrom, dateTo }} />
 
       <WastageTable rows={rows} pagination={paginationMeta(total, pagination)} />
     </div>

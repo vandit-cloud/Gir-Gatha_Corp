@@ -7,20 +7,17 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { TableFilterSelect } from "@/components/shared/table-filter-select";
 import { TableSearchInput } from "@/components/shared/table-search-input";
-import { WASTE_REASON_LABELS } from "@/lib/validators/wastage";
+import { WASTAGE_SOURCE_LABELS } from "@/lib/validators/wastage";
 
-const STAGE_OPTIONS = [
-  { value: "SORTING", label: "Sorting" },
-  { value: "WAREHOUSE", label: "Warehouse" },
-];
-
-const REASON_OPTIONS = Object.entries(WASTE_REASON_LABELS).map(([value, label]) => ({ value, label }));
+const SOURCE_OPTIONS = Object.entries(WASTAGE_SOURCE_LABELS).map(([value, label]) => ({ value, label }));
 
 export function WastageFilters({
   itemOptions,
+  vendorOptions,
   initial,
 }: {
   itemOptions: { id: string; name: string }[];
+  vendorOptions: { id: string; companyName: string }[];
   initial: { itemId: string; dateFrom: string; dateTo: string };
 }) {
   const router = useRouter();
@@ -43,8 +40,13 @@ export function WastageFilters({
   return (
     <div className="flex flex-wrap items-end gap-3">
       <TableSearchInput placeholder="Search wastage #..." />
-      <TableFilterSelect paramKey="stage" placeholder="All stages" options={STAGE_OPTIONS} />
-      <TableFilterSelect paramKey="reason" placeholder="All reasons" options={REASON_OPTIONS} />
+      <TableFilterSelect paramKey="stage" placeholder="All sources" options={SOURCE_OPTIONS} />
+      <TableFilterSelect
+        paramKey="supplierId"
+        placeholder="All vendors"
+        className="w-56"
+        options={vendorOptions.map((v) => ({ value: v.id, label: v.companyName }))}
+      />
       <TableFilterSelect
         paramKey="itemId"
         placeholder="All items"
@@ -77,7 +79,7 @@ export function WastageFilters({
       </div>
       {(searchParams.get("q") ||
         searchParams.get("stage") ||
-        searchParams.get("reason") ||
+        searchParams.get("supplierId") ||
         searchParams.get("itemId") ||
         searchParams.get("dateFrom") ||
         searchParams.get("dateTo")) && (

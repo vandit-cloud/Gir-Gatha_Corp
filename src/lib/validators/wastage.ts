@@ -10,6 +10,13 @@ export const WASTE_REASON_LABELS: Record<string, string> = {
   OTHER: "Other",
 };
 
+/** Where a wastage row came from (Wastage.stage), as the Wastage page names it. */
+export const WASTAGE_SOURCE_LABELS: Record<string, string> = {
+  INWARD: "Inward",
+  WAREHOUSE: "Disposal",
+  SORTING: "Sorting",
+};
+
 export const GRADE_LABELS: Record<string, string> = {
   RAW: "Raw",
   GRADE_A: "Grade A",

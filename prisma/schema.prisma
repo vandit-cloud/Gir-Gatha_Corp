@@ -1393,6 +1393,8 @@ enum WastageReason {
 enum WastageStage {
   SORTING
   WAREHOUSE
+  /// Typed into a Stock Inward line's Wastage box; logged as each change (+/-) once the inward is received.
+  INWARD
 }
 
 model Wastage {

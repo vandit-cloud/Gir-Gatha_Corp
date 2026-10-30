@@ -660,7 +660,7 @@ export const REPORT_FILTER_CONFIG: Record<ReportType, ReportFilterConfig> = {
   },
   "vendor-wise-procurement": { q: true },
   "sorting-yield": { item: true, dateRange: true, q: true },
-  wastage: { status: ["SORTING", "WAREHOUSE"], item: true, dateRange: true, q: true },
+  wastage: { status: ["SORTING", "WAREHOUSE", "INWARD"], item: true, dateRange: true, q: true },
   "sales-order": {
     q: true,
     status: ["DRAFT", "PENDING", "APPROVED", "READY_FOR_DISPATCH", "PARTIALLY_FULFILLED", "COMPLETED", "CANCELLED"],
