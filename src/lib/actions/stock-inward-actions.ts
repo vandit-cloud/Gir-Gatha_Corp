@@ -7,7 +7,7 @@ import { writeAuditLog } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 import { nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
 import { applyStockMovement } from "@/lib/services/inventory";
-import { applyReceiptToPurchaseOrder, reverseReceiptFromPurchaseOrder } from "@/lib/services/purchase-order";
+import { receiveLinesAgainstPurchaseOrder, reverseReceiptFromPurchaseOrder } from "@/lib/services/purchase-order";
 import { repostDocumentStock } from "@/lib/services/document-stock";
 import { notifyRoleByName } from "@/lib/services/notifications";
 import { validateUpload, uploadObject, getSignedDownloadUrl, deleteObject } from "@/lib/storage";
@@ -32,9 +32,9 @@ function computeLineTotal(quantity: number, rate?: number | null, taxPercent?: n
 /**
  * An inward raised against a PO must reference an open PO (APPROVED /
  * PARTIALLY_RECEIVED) from the same supplier, and every line's poItemId must
- * be a line of THAT PO for the same item. Quantity limits are enforced at
- * receipt time by applyReceiptToPurchaseOrder, since other inwards may be
- * received in between.
+ * be a line of THAT PO for the same item. Quantities are counted on the PO at
+ * receipt time by receiveLinesAgainstPurchaseOrder (capped at what each PO
+ * line has left), since other inwards may be received in between.
  */
 async function assertInwardPoLinkage(tx: Prisma.TransactionClient, data: CreateInwardInput) {
   const linkedLines = data.items.filter((item) => item.poItemId);
@@ -139,11 +139,20 @@ export async function updateInwardAction(
         await reverseReceiptFromPurchaseOrder(tx, {
           poId: existing.purchaseOrderId,
           receipts: existing.items
-            .filter((item) => item.poItemId)
-            .map((item) => ({ poItemId: item.poItemId as string, quantity: item.quantity })),
+            .filter((item) => item.poItemId && new Prisma.Decimal(item.poReceivedQty).gt(0))
+            .map((item) => ({ poItemId: item.poItemId as string, quantity: item.poReceivedQty })),
         });
       }
       await assertInwardPoLinkage(tx, data);
+
+      // Receive the edited lines again, each counted on the PO only up to what its line has left.
+      const poReceived =
+        received && data.purchaseOrderId
+          ? await receiveLinesAgainstPurchaseOrder(tx, {
+              poId: data.purchaseOrderId,
+              lines: data.items.map((item) => ({ poItemId: item.poItemId || null, quantity: item.quantity })),
+            })
+          : data.items.map(() => new Prisma.Decimal(0));
 
       await tx.stockInwardItem.deleteMany({ where: { inwardId: id } });
       await tx.stockInward.update({
@@ -158,13 +167,14 @@ export async function updateInwardAction(
           warehouseId: data.warehouseId,
           remarks: data.remarks || null,
           items: {
-            create: data.items.map((item) => {
+            create: data.items.map((item, index) => {
               const total = computeLineTotal(item.quantity, item.rate, item.taxPercent);
               return {
                 itemId: item.itemId,
                 poItemId: item.poItemId || null,
                 quantity: new Prisma.Decimal(item.quantity),
                 wastageQty: new Prisma.Decimal(item.wastageQty),
+                poReceivedQty: poReceived[index],
                 unit: item.unit,
                 batchNumber: item.batchNumber || null,
                 serialNumber: item.serialNumber || null,
@@ -187,13 +197,6 @@ export async function updateInwardAction(
           oldLines: existing.items.map((item) => ({ itemId: item.itemId, warehouseId: existing.warehouseId, quantity: item.quantity })),
           newLines: data.items.map((item) => ({ itemId: item.itemId, warehouseId: data.warehouseId, quantity: item.quantity })),
         });
-        if (data.purchaseOrderId) {
-          const receipts = data.items
-            .filter((item) => item.poItemId)
-            .map((item) => ({ poItemId: item.poItemId as string, quantity: item.quantity }));
-          // Throws if the edited lines would receive beyond what the PO has left.
-          await applyReceiptToPurchaseOrder(tx, { poId: data.purchaseOrderId, receipts });
-        }
       }
     });
 
@@ -382,12 +385,11 @@ export async function receiveInwardAction(id: string): Promise<ActionResult> {
       }
 
       if (inward.purchaseOrderId) {
-        const receipts = inward.items
-          .filter((item) => item.poItemId)
-          .map((item) => ({ poItemId: item.poItemId as string, quantity: item.quantity }));
-        if (receipts.length > 0) {
-          // Throws if any line would be received beyond its remaining PO quantity.
-          await applyReceiptToPurchaseOrder(tx, { poId: inward.purchaseOrderId, receipts });
+        // Anything delivered beyond what the PO line has left goes into stock but isn't counted on the PO.
+        const counted = await receiveLinesAgainstPurchaseOrder(tx, { poId: inward.purchaseOrderId, lines: inward.items });
+        for (const [index, item] of inward.items.entries()) {
+          if (counted[index].isZero()) continue;
+          await tx.stockInwardItem.update({ where: { id: item.id }, data: { poReceivedQty: counted[index] } });
         }
       }
 

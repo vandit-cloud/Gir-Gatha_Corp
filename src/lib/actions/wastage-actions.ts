@@ -115,9 +115,15 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
         );
       }
 
+      // The PO only counted the line up to what its PO line had left, so it gives back
+      // just the part of the wastage that eats into that counted amount.
+      const poReceivedBefore = new Prisma.Decimal(line.poReceivedQty);
+      const poReceivedAfter = Prisma.Decimal.min(poReceivedBefore, new Prisma.Decimal(line.quantity).minus(quantity));
+      const poGiveBack = poReceivedBefore.minus(poReceivedAfter);
+
       await tx.stockInwardItem.update({
         where: { id: line.id },
-        data: { quantity: { decrement: quantity }, wastageQty: { increment: quantity } },
+        data: { quantity: { decrement: quantity }, wastageQty: { increment: quantity }, poReceivedQty: poReceivedAfter },
       });
 
       const wastageNumber = await nextDocumentNumber(tx, "WASTAGE");
@@ -151,11 +157,10 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
         reason: `Wastage ${wastageNumber}`,
       });
 
-      // The line's quantity is what counts as received on its PO line.
-      if (inward.purchaseOrderId && line.poItemId) {
+      if (inward.purchaseOrderId && line.poItemId && poGiveBack.gt(0)) {
         await reverseReceiptFromPurchaseOrder(tx, {
           poId: inward.purchaseOrderId,
-          receipts: [{ poItemId: line.poItemId, quantity }],
+          receipts: [{ poItemId: line.poItemId, quantity: poGiveBack }],
         });
       }
 

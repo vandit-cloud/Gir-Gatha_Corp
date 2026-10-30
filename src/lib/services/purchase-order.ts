@@ -77,6 +77,46 @@ export async function applyReceiptToPurchaseOrder(
 }
 
 /**
+ * Receives inward lines against a PO, counting each line only up to what its PO line
+ * still has open: a supplier may deliver more than was ordered, and the surplus goes
+ * into stock without pushing the PO past its ordered quantity (unloading does the same).
+ * Returns how much of each line was counted, in input order — store it on the line
+ * (StockInwardItem.poReceivedQty) so an edit or wastage gives back exactly that much.
+ */
+export async function receiveLinesAgainstPurchaseOrder(
+  tx: Prisma.TransactionClient,
+  params: { poId: string; lines: readonly { poItemId: string | null; quantity: Prisma.Decimal | number }[] },
+): Promise<Prisma.Decimal[]> {
+  const counted = params.lines.map(() => new Prisma.Decimal(0));
+  if (!params.lines.some((line) => line.poItemId)) return counted;
+
+  const poItems = await tx.purchaseOrderItem.findMany({ where: { poId: params.poId } });
+  const remaining = new Map(
+    poItems.map((item) => [item.id, Prisma.Decimal.max(new Prisma.Decimal(item.quantity).minus(item.receivedQuantity), 0)]),
+  );
+  params.lines.forEach((line, index) => {
+    if (!line.poItemId) return;
+    const quantity = new Prisma.Decimal(line.quantity);
+    const left = remaining.get(line.poItemId);
+    // A line that isn't on this PO is passed through whole so applyReceiptToPurchaseOrder rejects it.
+    if (!left) {
+      counted[index] = quantity;
+      return;
+    }
+    counted[index] = Prisma.Decimal.min(quantity, left);
+    remaining.set(line.poItemId, left.minus(counted[index]));
+  });
+
+  await applyReceiptToPurchaseOrder(tx, {
+    poId: params.poId,
+    receipts: params.lines.flatMap((line, index) =>
+      line.poItemId && counted[index].gt(0) ? [{ poItemId: line.poItemId, quantity: counted[index] }] : [],
+    ),
+  });
+  return counted;
+}
+
+/**
  * Undoes an earlier applyReceiptToPurchaseOrder for the given lines: decrements
  * receivedQuantity and steps the PO status back (RECEIVED -> PARTIALLY_RECEIVED ->
  * APPROVED) to match. Used when a received inward is edited, before its new lines

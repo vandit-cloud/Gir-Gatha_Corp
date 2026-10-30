@@ -31,7 +31,7 @@ export default async function EditStockInwardPage({
   if (received) {
     for (const line of inward.items) {
       if (line.poItemId) {
-        ownReceivedByPoItem.set(line.poItemId, (ownReceivedByPoItem.get(line.poItemId) ?? 0) + Number(line.quantity));
+        ownReceivedByPoItem.set(line.poItemId, (ownReceivedByPoItem.get(line.poItemId) ?? 0) + Number(line.poReceivedQty));
       }
     }
   }

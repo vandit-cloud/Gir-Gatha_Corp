@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Prisma } from "@prisma/client";
-import { applyReceiptToPurchaseOrder } from "@/lib/services/purchase-order";
+import { applyReceiptToPurchaseOrder, receiveLinesAgainstPurchaseOrder } from "@/lib/services/purchase-order";
 
 type Line = { id: string; quantity: number; receivedQuantity: number; item: { name: string } };
 
@@ -15,6 +15,7 @@ function fakeTx(po: { id: string; poNumber: string; status: string; items: Line[
       },
     },
     purchaseOrderItem: {
+      findMany: async () => po.items,
       update: async ({ where, data }: { where: { id: string }; data: { receivedQuantity: { increment: Prisma.Decimal } } }) => {
         updates.lines[where.id] = data.receivedQuantity.increment;
       },
@@ -69,5 +70,22 @@ describe("applyReceiptToPurchaseOrder", () => {
     await applyReceiptToPurchaseOrder(full.tx, { poId: "po1", receipts: [{ poItemId: "b", quantity: 3 }] });
     expect(full.updates.status).toBe("RECEIVED");
     expect(full.updates.lines.b.toString()).toBe("3");
+  });
+});
+
+describe("receiveLinesAgainstPurchaseOrder", () => {
+  it("counts an over-delivery only up to what the PO line has left", async () => {
+    const { tx, updates } = fakeTx(basePo("PARTIALLY_RECEIVED", [line("a", 500, 292)]));
+    const counted = await receiveLinesAgainstPurchaseOrder(tx, {
+      poId: "po1",
+      lines: [
+        { poItemId: "a", quantity: 465 },
+        { poItemId: "a", quantity: 10 },
+        { poItemId: null, quantity: 7 },
+      ],
+    });
+    expect(counted.map(String)).toEqual(["208", "0", "0"]);
+    expect(updates.lines.a.toString()).toBe("208");
+    expect(updates.status).toBe("RECEIVED");
   });
 });

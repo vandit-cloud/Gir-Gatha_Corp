@@ -394,6 +394,9 @@ model StockInwardItem {
   quantity     Decimal            @db.Decimal(14, 3)
   /// Wasted on arrival, already deducted from `quantity` (delivered = quantity + wastageQty).
   wastageQty   Decimal            @default(0) @db.Decimal(14, 3)
+  /// How much of `quantity` counts as received on the PO line: capped at what that line
+  /// had left when received, since suppliers may deliver more than was ordered.
+  poReceivedQty Decimal           @default(0) @db.Decimal(14, 3)
   unit         String
   batchNumber  String?
   serialNumber String?
