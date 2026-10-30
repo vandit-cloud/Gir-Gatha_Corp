@@ -1,6 +1,6 @@
 "use server";
 
-import { Prisma, GradeLedgerTxnType, LedgerTxnType, type Grade } from "@prisma/client";
+import { Prisma, InwardStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth/guard";
 import { assertSeparateApprover } from "@/lib/services/approval-policy";
@@ -9,107 +9,117 @@ import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/lib/validators/common";
 import { actionError } from "@/lib/validators/common";
 import { warehouseWastageSchema, wastageDecisionSchema } from "@/lib/validators/wastage";
-import { applyGradeStockMovement, getItemGradeStock } from "@/lib/services/produce-inventory";
-import { applyStockMovement, getWarehouseStock, isNegativeStockAllowed } from "@/lib/services/inventory";
+import { applyStockMovement } from "@/lib/services/inventory";
+import { EDIT_REVERSAL_TYPE } from "@/lib/services/document-stock";
+import { reverseReceiptFromPurchaseOrder } from "@/lib/services/purchase-order";
 import { nextDocumentNumber } from "@/lib/numbering";
 import { notifyRoleByName } from "@/lib/services/notifications";
 
-// A single warehouse disposal that wipes out more than this share of the
-// grade's pre-disposal balance is flagged as high wastage (chosen threshold —
-// the build doc does not specify one; mirrors the ratio-based check used for
-// sorting-floor wastage in sorting-actions.ts).
+// A single disposal that wipes out more than this share of its inward line is
+// flagged as high wastage (chosen threshold — the build doc does not specify
+// one; mirrors the ratio-based check used for sorting-floor wastage in
+// sorting-actions.ts).
 const HIGH_WASTAGE_RATIO = 0.25;
 
-export type DisposableStock = {
-  /** Total stock of the item in the warehouse (ItemWarehouseStock). */
-  total: number;
-  grades: { grade: string; quantity: number }[];
-  /** Stock not split into any grade, e.g. received through Stock Inward rather than sorting. */
-  ungraded: number;
+export type DisposableInwardLine = {
+  inwardItemId: string;
+  inwardNumber: string;
+  date: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  /** What the line still holds: its quantity after earlier wastage. */
+  quantity: number;
+  wastageQty: number;
 };
 
 /**
- * Stock a disposal can draw on: the item's grade balances plus the ungraded
- * remainder of its warehouse total. Stock Inward only raises the total, so an
- * item that never went through sorting has all of its stock ungraded.
+ * Received inward lines of an item at a warehouse that still have quantity left,
+ * newest first — the entries the "Record Disposal" form can take wastage out of.
  */
-async function getDisposableStock(itemId: string, warehouseId: string): Promise<DisposableStock> {
-  const [grades, total] = await Promise.all([
-    getItemGradeStock(itemId, warehouseId),
-    getWarehouseStock(prisma, itemId, warehouseId),
-  ]);
-  const graded = grades.reduce((sum, g) => sum + Math.max(g.quantity, 0), 0);
-  return { total: Number(total), grades, ungraded: Math.max(Number(total) - graded, 0) };
-}
-
-function gradeBalance(stock: DisposableStock, grade: Grade) {
-  return Math.max(stock.grades.find((g) => g.grade === grade)?.quantity ?? 0, 0);
-}
-
-/**
- * Returns the item's stock at a warehouse (total, per grade and ungraded), so
- * the "Record Disposal" form can show what is available and what will remain;
- * `createWarehouseWastageAction` repeats the check at submit time.
- */
-export async function getItemGradeBalancesAction(
+export async function getDisposableInwardLinesAction(
   itemId: string,
   warehouseId: string,
-): Promise<ActionResult<DisposableStock>> {
+): Promise<ActionResult<DisposableInwardLine[]>> {
   try {
     await requirePermission("WASTAGE_VIEW");
-    if (!itemId || !warehouseId) return { ok: true, data: { total: 0, grades: [], ungraded: 0 } };
-    return { ok: true, data: await getDisposableStock(itemId, warehouseId) };
+    if (!itemId || !warehouseId) return { ok: true, data: [] };
+    const lines = await prisma.stockInwardItem.findMany({
+      where: { itemId, quantity: { gt: 0 }, inward: { warehouseId, status: InwardStatus.RECEIVED } },
+      select: {
+        id: true,
+        quantity: true,
+        wastageQty: true,
+        inward: {
+          select: { inwardNumber: true, date: true, supplierId: true, supplier: { select: { companyName: true } } },
+        },
+      },
+      orderBy: [{ inward: { date: "desc" } }, { inward: { inwardNumber: "desc" } }],
+    });
+    return {
+      ok: true,
+      data: lines.map((line) => ({
+        inwardItemId: line.id,
+        inwardNumber: line.inward.inwardNumber,
+        date: line.inward.date.toISOString(),
+        supplierId: line.inward.supplierId,
+        supplierName: line.inward.supplier?.companyName ?? null,
+        quantity: Number(line.quantity),
+        wastageQty: Number(line.wastageQty),
+      })),
+    };
   } catch (error) {
     return actionError(error);
   }
 }
 
 /**
- * Records a standalone warehouse disposal (dumping stock already in
- * inventory — `Wastage.stage = WAREHOUSE`), as opposed to sorting-floor
- * waste which `submitSortingAction` creates automatically. Validates the
- * requested quantity against the chosen grade's balance plus the item's
- * ungraded stock, then decrements the grade first (`applyGradeStockMovement`,
- * `DISPOSAL`) and takes any remainder from ungraded stock
- * (`applyStockMovement`, `DAMAGED_DISPOSED`). Either way the item's total
- * inventory (Item.currentStock / warehouse stock) drops by the full quantity.
+ * Records a warehouse disposal (`Wastage.stage = WAREHOUSE`) against a received
+ * inward line, so wastage always ends up in one place whichever screen records
+ * it: the quantity moves from the line's `quantity` to its `wastageQty`, exactly
+ * as if it had been typed into the inward's Wastage box. Stock and the PO receipt
+ * are corrected the way an edit of that inward would correct them (an inward
+ * edit-reversal ledger row, so inward totals in reports drop too).
  */
 export async function createWarehouseWastageAction(input: unknown): Promise<ActionResult<{ id: string }>> {
   try {
     const user = await requirePermission("WASTAGE_CREATE");
     const data = warehouseWastageSchema.parse(input);
 
-    const item = await prisma.item.findUnique({ where: { id: data.itemId }, select: { id: true, name: true } });
-    if (!item) throw new Error("Item not found.");
-
-    const warehouse = await prisma.warehouse.findUnique({ where: { id: data.warehouseId }, select: { id: true } });
-    if (!warehouse) throw new Error("Warehouse not found.");
+    const date = new Date(data.date);
+    if (Number.isNaN(date.getTime())) throw new Error("Invalid date.");
 
     if (data.supplierId) {
       const supplier = await prisma.supplier.findUnique({ where: { id: data.supplierId }, select: { id: true } });
       if (!supplier) throw new Error("Vendor not found.");
     }
 
-    const date = new Date(data.date);
-    if (Number.isNaN(date.getTime())) throw new Error("Invalid date.");
+    const quantity = new Prisma.Decimal(data.quantity);
 
-    const stock = await getDisposableStock(data.itemId, data.warehouseId);
-    const gradeAvailable = gradeBalance(stock, data.grade);
-    const available = gradeAvailable + stock.ungraded;
-    if (data.quantity > available) {
-      const allowNegative = await isNegativeStockAllowed();
-      if (!allowNegative) {
+    const { created, itemName, lineQuantityBefore } = await prisma.$transaction(async (tx) => {
+      const line = await tx.stockInwardItem.findUnique({
+        where: { id: data.inwardItemId },
+        include: { item: { select: { name: true } }, inward: true },
+      });
+      // Editing an inward recreates its lines, so a form opened before that edit holds a stale id.
+      if (!line) throw new Error("That inward entry has changed. Reopen the form and pick it again.");
+      const { inward } = line;
+      if (line.itemId !== data.itemId || inward.warehouseId !== data.warehouseId) {
+        throw new Error("The inward entry does not match the selected item and warehouse.");
+      }
+      if (inward.status !== InwardStatus.RECEIVED) {
+        throw new Error(`Inward ${inward.inwardNumber} is not received, so it has no stock to dispose of.`);
+      }
+      if (quantity.gt(line.quantity)) {
         throw new Error(
-          `Insufficient stock for ${item.name}: available ${available.toLocaleString()}, requested ${data.quantity.toLocaleString()}.`,
+          `Inward ${inward.inwardNumber} only has ${Number(line.quantity).toLocaleString()} of ${line.item.name} left.`,
         );
       }
-    }
-    // Take from the chosen grade first; the rest comes out of ungraded stock.
-    const quantity = new Prisma.Decimal(data.quantity);
-    const fromGrade = Prisma.Decimal.min(quantity, gradeAvailable);
-    const fromUngraded = quantity.minus(fromGrade);
 
-    const created = await prisma.$transaction(async (tx) => {
+      await tx.stockInwardItem.update({
+        where: { id: line.id },
+        data: { quantity: { decrement: quantity }, wastageQty: { increment: quantity } },
+      });
+
       const wastageNumber = await nextDocumentNumber(tx, "WASTAGE");
       const wastage = await tx.wastage.create({
         data: {
@@ -117,8 +127,9 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
           stage: "WAREHOUSE",
           itemId: data.itemId,
           warehouseId: data.warehouseId,
-          supplierId: data.supplierId || null,
-          quantity: data.quantity,
+          inwardId: inward.id,
+          supplierId: data.supplierId || inward.supplierId || null,
+          quantity,
           reason: data.reason,
           disposalMethod: data.disposalMethod || null,
           date,
@@ -127,32 +138,24 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
         },
       });
 
-      if (fromGrade.gt(0)) {
-        await applyGradeStockMovement(tx, {
-          itemId: data.itemId,
-          warehouseId: data.warehouseId,
-          grade: data.grade,
-          transactionType: GradeLedgerTxnType.DISPOSAL,
-          direction: "DECREASE",
-          quantity: fromGrade,
-          referenceType: "WASTAGE",
-          referenceId: wastage.id,
-          referenceNumber: wastageNumber,
-          userId: user.id,
-          reason: data.reason,
-        });
-      }
-      if (fromUngraded.gt(0)) {
-        await applyStockMovement(tx, {
-          itemId: data.itemId,
-          warehouseId: data.warehouseId,
-          transactionType: LedgerTxnType.DAMAGED_DISPOSED,
-          quantity: fromUngraded,
-          referenceType: "WASTAGE",
-          referenceId: wastage.id,
-          referenceNumber: wastageNumber,
-          userId: user.id,
-          reason: data.reason,
+      // Throws InsufficientStockError if the stock has already gone out of the warehouse.
+      await applyStockMovement(tx, {
+        itemId: data.itemId,
+        warehouseId: data.warehouseId,
+        transactionType: EDIT_REVERSAL_TYPE.StockInward,
+        quantity,
+        referenceType: "StockInward",
+        referenceId: inward.id,
+        referenceNumber: inward.inwardNumber,
+        userId: user.id,
+        reason: `Wastage ${wastageNumber}`,
+      });
+
+      // The line's quantity is what counts as received on its PO line.
+      if (inward.purchaseOrderId && line.poItemId) {
+        await reverseReceiptFromPurchaseOrder(tx, {
+          poId: inward.purchaseOrderId,
+          receipts: [{ poItemId: line.poItemId, quantity }],
         });
       }
 
@@ -160,8 +163,7 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
       // stock right away), but a Store Manager still reviews the record after
       // the fact — this Approval row is what the Approval Center's Wastage
       // row acts on. A rejection does not reverse the stock movement; a
-      // disputed disposal is corrected through Stock Adjustment like any
-      // other stock discrepancy.
+      // disputed disposal is corrected by editing the inward's wastage.
       await tx.approval.create({
         data: {
           entityType: "Wastage",
@@ -171,14 +173,15 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
         },
       });
 
-      return wastage;
+      return { created: wastage, itemName: line.item.name, lineQuantityBefore: Number(line.quantity) };
     });
 
-    if (available > 0 && data.quantity / available > HIGH_WASTAGE_RATIO) {
+    const share = lineQuantityBefore > 0 ? data.quantity / lineQuantityBefore : 0;
+    if (share > HIGH_WASTAGE_RATIO) {
       await notifyRoleByName("Store Manager", {
         type: "HIGH_WASTAGE",
         title: "High wastage in warehouse disposal",
-        message: `${data.quantity.toLocaleString()} of ${item.name} (${data.grade}) disposed — ${Math.round((data.quantity / available) * 100)}% of the available balance.`,
+        message: `${data.quantity.toLocaleString()} of ${itemName} disposed — ${Math.round(share * 100)}% of its inward entry.`,
         entityType: "Wastage",
         entityId: created.id,
       });
@@ -186,7 +189,7 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
       await notifyRoleByName("Store Manager", {
         type: "PENDING_APPROVAL",
         title: "Wastage disposal pending review",
-        message: `${created.wastageNumber} — ${data.quantity.toLocaleString()} of ${item.name} (${data.grade}) is awaiting review.`,
+        message: `${created.wastageNumber} — ${data.quantity.toLocaleString()} of ${itemName} is awaiting review.`,
         entityType: "Wastage",
         entityId: created.id,
       });
@@ -201,6 +204,7 @@ export async function createWarehouseWastageAction(input: unknown): Promise<Acti
     });
 
     revalidatePath("/wastage");
+    revalidatePath("/stock/inward");
     return { ok: true, data: { id: created.id } };
   } catch (error) {
     return actionError(error);

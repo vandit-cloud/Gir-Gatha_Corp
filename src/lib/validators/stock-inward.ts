@@ -4,7 +4,8 @@ import { hasMaxDecimals } from "@/lib/validators/common";
 export const inwardItemInputSchema = z.object({
   itemId: z.string().min(1, "Item is required"),
   poItemId: z.string().optional().nullable(),
-  quantity: z.coerce.number().positive("Quantity must be greater than zero"),
+  // May be 0 only when the whole delivery was wasted (see the refine below).
+  quantity: z.coerce.number().nonnegative("Quantity cannot be negative"),
   // Wasted on arrival, already taken out of `quantity` (the form deducts it as it is
   // typed), so delivered = quantity + wastageQty. Recorded for reference only.
   wastageQty: z.coerce
@@ -30,6 +31,9 @@ export const inwardItemInputSchema = z.object({
     .refine((value) => hasMaxDecimals(value, 2), "Tax % can have at most 2 decimal places")
     .optional()
     .nullable(),
+}).refine((line) => line.quantity > 0 || line.wastageQty > 0, {
+  message: "Quantity must be greater than zero",
+  path: ["quantity"],
 });
 
 export const createInwardSchema = z.object({

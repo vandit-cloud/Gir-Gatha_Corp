@@ -377,6 +377,7 @@ model StockInward {
   items       StockInwardItem[]
   attachments Attachment[]      @relation("InwardAttachments")
   approvals   Approval[]        @relation("InwardApprovals")
+  wastages    Wastage[]
 
   @@index([status])
   @@index([date])
@@ -1403,6 +1404,9 @@ model Wastage {
   warehouse      Warehouse?        @relation(fields: [warehouseId], references: [id])
   supplierId     String?
   supplier       Supplier?         @relation(fields: [supplierId], references: [id])
+  /// The received inward a warehouse disposal was taken out of (its line's wastageQty).
+  inwardId       String?
+  inward         StockInward?      @relation(fields: [inwardId], references: [id], onDelete: SetNull)
   quantity       Decimal           @db.Decimal(14, 3)
   reason         WastageReason
   disposalMethod String?

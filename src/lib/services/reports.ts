@@ -1162,13 +1162,23 @@ async function getOutOfStockReport(filters: ReportFilters): Promise<ReportResult
 
 async function getDamagedStockReport(filters: ReportFilters): Promise<ReportResult> {
   const { page, pageSize, skip, take } = parsePage(filters);
-  const where: Prisma.InventoryLedgerWhereInput = { transactionType: "DAMAGED_DISPOSED" };
+  const where: Prisma.InventoryLedgerWhereInput = {
+    OR: [
+      { transactionType: "DAMAGED_DISPOSED" },
+      // Warehouse disposals are taken out of an inward line, so createWarehouseWastageAction
+      // posts them as that inward's edit reversal, tagged with the wastage number.
+      { transactionType: "ADJUSTMENT_NEGATIVE", referenceType: "StockInward", reason: { startsWith: "Wastage " } },
+    ],
+  };
   if (filters.q) {
-    where.OR = [
-      { item: { name: ci(filters.q) } },
-      { item: { sku: ci(filters.q) } },
-      { referenceNumber: ci(filters.q) },
-    ];
+    where.AND = {
+      OR: [
+        { item: { name: ci(filters.q) } },
+        { item: { sku: ci(filters.q) } },
+        { referenceNumber: ci(filters.q) },
+        { reason: ci(filters.q) },
+      ],
+    };
   }
   const dateRange = parseDateRange(filters);
   if (dateRange) where.createdAt = dateRange;

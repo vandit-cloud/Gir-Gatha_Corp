@@ -367,6 +367,8 @@ export async function receiveInwardAction(id: string): Promise<ActionResult> {
       }
 
       for (const item of inward.items) {
+        // A line wasted in full has nothing left to put into stock.
+        if (new Prisma.Decimal(item.quantity).lte(0)) continue;
         await applyStockMovement(tx, {
           itemId: item.itemId,
           warehouseId: inward.warehouseId,

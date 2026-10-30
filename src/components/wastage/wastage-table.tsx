@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import type { LegacyColumnDef as ColumnDef } from "@tanstack/react-table/legacy";
+import Link from "next/link";
 import { format } from "date-fns";
 import { DataTable, type PaginationMeta } from "@/components/shared/data-table";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -17,6 +18,8 @@ export type WastageRow = {
   warehouseName: string | null;
   vendorName: string | null;
   batchNumber: string | null;
+  inwardId: string | null;
+  inwardNumber: string | null;
   quantity: number;
   reason: string;
   disposalMethod: string | null;
@@ -53,6 +56,18 @@ export function WastageTable({ rows, pagination }: { rows: WastageRow[]; paginat
         accessorKey: "batchNumber",
         header: "Batch",
         cell: ({ row }) => row.original.batchNumber ?? "—",
+      },
+      {
+        accessorKey: "inwardNumber",
+        header: "Inward",
+        cell: ({ row }) =>
+          row.original.inwardId ? (
+            <Link href={`/stock/inward/${row.original.inwardId}`} className="underline-offset-4 hover:underline">
+              {row.original.inwardNumber}
+            </Link>
+          ) : (
+            "—"
+          ),
       },
       {
         accessorKey: "quantity",

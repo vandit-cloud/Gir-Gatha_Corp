@@ -7,7 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { Grade, WastageReason } from "@prisma/client";
+import { WastageReason } from "@prisma/client";
 import {
   Dialog,
   DialogContent,
@@ -22,11 +22,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { warehouseWastageSchema, WASTE_REASON_LABELS, GRADE_LABELS } from "@/lib/validators/wastage";
+import { warehouseWastageSchema, WASTE_REASON_LABELS } from "@/lib/validators/wastage";
 import {
   createWarehouseWastageAction,
-  getItemGradeBalancesAction,
-  type DisposableStock,
+  getDisposableInwardLinesAction,
+  type DisposableInwardLine,
 } from "@/lib/actions/wastage-actions";
 
 type ItemOption = { id: string; name: string; unit: string; warehouseId: string | null };
@@ -52,7 +52,7 @@ export function RecordWastageDialog({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [stock, setStock] = useState<DisposableStock | null>(null);
+  const [inwardLines, setInwardLines] = useState<DisposableInwardLine[] | null>(null);
 
   const {
     register,
@@ -67,8 +67,8 @@ export function RecordWastageDialog({
     defaultValues: {
       itemId: "",
       warehouseId: "",
+      inwardItemId: "",
       supplierId: null,
-      grade: Grade.RAW,
       quantity: 0,
       disposalMethod: "",
       date: format(new Date(), "yyyy-MM-dd"),
@@ -78,29 +78,41 @@ export function RecordWastageDialog({
 
   const itemId = watch("itemId");
   const warehouseId = watch("warehouseId");
-  const grade = watch("grade");
+  const inwardItemId = watch("inwardItemId");
   const quantity = Number(watch("quantity")) || 0;
   const selectedItem = itemOptions.find((i) => i.id === itemId);
 
+  // The received inward entries this item can be disposed of from; the newest is preselected.
   useEffect(() => {
+    setValue("inwardItemId", "");
     if (!itemId || !warehouseId) {
-      setStock(null);
+      setInwardLines(null);
       return;
     }
+    setInwardLines(null);
     let cancelled = false;
-    getItemGradeBalancesAction(itemId, warehouseId).then((result) => {
-      if (!cancelled && result.ok) setStock(result.data);
+    getDisposableInwardLinesAction(itemId, warehouseId).then((result) => {
+      if (cancelled || !result.ok) return;
+      setInwardLines(result.data);
+      if (result.data[0]) handleInwardChange(result.data[0].inwardItemId, result.data);
     });
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId, warehouseId]);
 
-  // Matches the server: the chosen grade first, then stock not split into grades.
-  const gradeQty = Math.max(stock?.grades.find((b) => b.grade === grade)?.quantity ?? 0, 0);
-  const available = stock ? gradeQty + stock.ungraded : 0;
+  const selectedLine = inwardLines?.find((l) => l.inwardItemId === inwardItemId);
+  const available = selectedLine?.quantity ?? 0;
   const unit = selectedItem?.unit ?? "";
   const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 3 });
+
+  // The disposal is charged to the inward's supplier unless the user picks another vendor.
+  function handleInwardChange(value: string, lines = inwardLines ?? []) {
+    setValue("inwardItemId", value, { shouldValidate: !!value });
+    const line = lines.find((l) => l.inwardItemId === value);
+    if (line?.supplierId) setValue("supplierId", line.supplierId);
+  }
 
   function handleItemChange(value: string) {
     setValue("itemId", value);
@@ -138,8 +150,8 @@ export function RecordWastageDialog({
         <DialogHeader>
           <DialogTitle>Record Disposal</DialogTitle>
           <DialogDescription>
-            Manually record wastage/dumping of stock already in the warehouse. The quantity is deducted from
-            the item&apos;s total inventory straight away (from the selected grade first).
+            Record wastage/dumping of stock already in the warehouse. The quantity is taken out of the chosen
+            inward entry (added to its wastage) and deducted from the item&apos;s stock straight away.
           </DialogDescription>
         </DialogHeader>
 
@@ -220,35 +232,43 @@ export function RecordWastageDialog({
               />
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="wastage-grade">Grade</Label>
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <Label htmlFor="wastage-inward">Inward Entry</Label>
               <Controller
                 control={control}
-                name="grade"
+                name="inwardItemId"
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger id="wastage-grade" className="w-full">
-                      <SelectValue placeholder="Select grade" />
+                  <Select
+                    value={field.value || undefined}
+                    onValueChange={(v) => v && handleInwardChange(v)}
+                    disabled={!inwardLines || inwardLines.length === 0}
+                  >
+                    <SelectTrigger id="wastage-inward" className="w-full">
+                      <SelectValue placeholder="Select inward entry" />
                     </SelectTrigger>
                     <SelectContent>
-                      {Object.values(Grade).map((g) => (
-                        <SelectItem key={g} value={g}>
-                          {GRADE_LABELS[g] ?? g}
+                      {(inwardLines ?? []).map((l) => (
+                        <SelectItem key={l.inwardItemId} value={l.inwardItemId}>
+                          {l.inwardNumber} · {format(new Date(l.date), "dd MMM yyyy")}
+                          {l.supplierName ? ` · ${l.supplierName}` : ""} · {fmt(l.quantity)} {unit} left
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 )}
               />
+              {errors.inwardItemId && <p className="text-sm text-destructive">{errors.inwardItemId.message}</p>}
               <p className="text-xs text-muted-foreground">
                 {!itemId || !warehouseId
-                  ? "Select item and warehouse to see available stock."
-                  : stock
-                    ? `Available: ${fmt(available)} ${unit}` +
-                      (gradeQty > 0 && stock.ungraded > 0
-                        ? ` (${GRADE_LABELS[grade] ?? grade} ${fmt(gradeQty)} + ungraded ${fmt(stock.ungraded)})`
-                        : "")
-                    : "Loading stock..."}
+                  ? "Select item and warehouse to see their received inward entries."
+                  : !inwardLines
+                    ? "Loading inward entries..."
+                    : inwardLines.length === 0
+                      ? "No received inward entry of this item in this warehouse has stock left."
+                      : selectedLine
+                        ? `Available on ${selectedLine.inwardNumber}: ${fmt(available)} ${unit}` +
+                          (selectedLine.wastageQty > 0 ? ` (already wasted ${fmt(selectedLine.wastageQty)})` : "")
+                        : ""}
               </p>
             </div>
 
@@ -256,11 +276,11 @@ export function RecordWastageDialog({
               <Label htmlFor="quantity">Quantity{selectedItem ? ` (${selectedItem.unit})` : ""}</Label>
               <Input id="quantity" type="number" step="0.001" min="0" {...register("quantity")} />
               {errors.quantity && <p className="text-sm text-destructive">{errors.quantity.message}</p>}
-              {stock && quantity > 0 && (
+              {selectedLine && quantity > 0 && (
                 <p className={`text-xs ${quantity > available ? "text-destructive" : "text-muted-foreground"}`}>
                   {quantity > available
-                    ? `Only ${fmt(available)} ${unit} available.`
-                    : `Total stock after disposal: ${fmt(stock.total - quantity)} ${unit} (now ${fmt(stock.total)})`}
+                    ? `Only ${fmt(available)} ${unit} left on ${selectedLine.inwardNumber}.`
+                    : `${selectedLine.inwardNumber} after disposal: ${fmt(available - quantity)} ${unit} (now ${fmt(available)})`}
                 </p>
               )}
             </div>
