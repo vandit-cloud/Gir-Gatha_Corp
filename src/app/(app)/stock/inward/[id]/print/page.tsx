@@ -47,6 +47,7 @@ export default async function PrintStockInwardPage({
 
       <CompanyLetterhead
         title="Stock Inward Receipt"
+        size="lg"
         documentNumber={inward.inwardNumber}
         meta={format(inward.date, "dd MMM yyyy")}
       />

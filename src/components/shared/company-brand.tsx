@@ -45,23 +45,36 @@ export function CompanyLetterhead({
   title,
   documentNumber,
   meta,
+  size = "md",
 }: {
   title: string;
   documentNumber?: string;
   meta?: React.ReactNode;
+  /** "lg" gives the logo and company name more presence, for prints that need the brand to stand out. */
+  size?: "md" | "lg";
 }) {
+  const large = size === "lg";
   return (
     // A <div>, not <header>: print pages hide every <header> (the app shell's top bar) when printing.
     <div className="flex items-center justify-between gap-4 border-b-2 pb-4" style={{ borderColor: BRAND_GOLD, printColorAdjust: "exact" }}>
       <div className="flex items-center gap-3">
         {/* Plain <img> so the logo is always present in the print/PDF output. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={COMPANY_LOGO_PATH} alt={`${COMPANY_NAME} logo`} width={64} height={64} className="rounded-full" />
+        <img
+          src={COMPANY_LOGO_PATH}
+          alt={`${COMPANY_NAME} logo`}
+          width={large ? 104 : 64}
+          height={large ? 104 : 64}
+          className="rounded-full"
+        />
         <div className="leading-tight uppercase">
-          <p className="text-xl font-bold tracking-wide" style={{ color: BRAND_BROWN }}>
+          <p className={cn("font-bold tracking-wide", large ? "text-4xl font-extrabold" : "text-xl")} style={{ color: BRAND_BROWN }}>
             {COMPANY_NAME_PRIMARY}
           </p>
-          <p className="text-sm font-semibold tracking-[0.12em]" style={{ color: BRAND_GOLD }}>
+          <p
+            className={cn("font-semibold tracking-[0.12em]", large ? "mt-1 text-lg tracking-[0.3em]" : "text-sm")}
+            style={{ color: BRAND_GOLD }}
+          >
             {COMPANY_NAME_SECONDARY}
           </p>
         </div>
