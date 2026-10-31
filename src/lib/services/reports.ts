@@ -1165,8 +1165,8 @@ async function getDamagedStockReport(filters: ReportFilters): Promise<ReportResu
   const where: Prisma.InventoryLedgerWhereInput = {
     OR: [
       { transactionType: "DAMAGED_DISPOSED" },
-      // Warehouse disposals are taken out of an inward line, so createWarehouseWastageAction
-      // posts them as that inward's edit reversal, tagged with the wastage number.
+      // Past warehouse disposals (Record Disposal, since removed) were posted as their
+      // inward's edit reversal, tagged with the wastage number.
       { transactionType: "ADJUSTMENT_NEGATIVE", referenceType: "StockInward", reason: { startsWith: "Wastage " } },
     ],
   };
