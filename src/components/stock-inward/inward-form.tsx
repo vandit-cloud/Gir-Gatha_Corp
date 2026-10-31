@@ -98,6 +98,7 @@ export function InwardForm({
   mode = "create",
   inwardId,
   defaultValues,
+  received = false,
 }: {
   warehouses: WarehouseOption[];
   suppliers: SupplierOption[];
@@ -108,6 +109,8 @@ export function InwardForm({
   mode?: "create" | "edit";
   inwardId?: string;
   defaultValues?: CreateInwardInput;
+  /** Editing a received inward: its warehouse and item list are locked (stock already went in). */
+  received?: boolean;
 }) {
   const router = useRouter();
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
@@ -261,7 +264,7 @@ export function InwardForm({
               control={control}
               name="warehouseId"
               render={({ field }) => (
-                <Select value={field.value} onValueChange={field.onChange}>
+                <Select value={field.value} onValueChange={field.onChange} disabled={received}>
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="Select warehouse" />
                   </SelectTrigger>
@@ -423,11 +426,17 @@ export function InwardForm({
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">Line Items</CardTitle>
-          <Button type="button" variant="outline" size="sm" onClick={() => append(emptyLine())}>
+          <Button type="button" variant="outline" size="sm" onClick={() => append(emptyLine())} disabled={received}>
             <Plus className="mr-2 h-4 w-4" /> Add Row
           </Button>
         </CardHeader>
         <CardContent>
+          {received && (
+            <p className="mb-3 text-sm text-muted-foreground">
+              This inward is received, so changes here only correct the vendor&apos;s delivery and never warehouse
+              stock. Use a Stock Adjustment or Stock Transfer to correct the warehouse.
+            </p>
+          )}
           {errors.items?.message && (
             <p className="mb-2 text-sm text-destructive">{errors.items.message as string}</p>
           )}
@@ -458,6 +467,7 @@ export function InwardForm({
                           items={items}
                           value={line?.itemId || undefined}
                           onChange={(v) => handleItemChange(index, v)}
+                          disabled={received}
                         />
                         <FieldError errors={[errors.items?.[index]?.itemId]} />
                       </TableCell>
@@ -505,7 +515,7 @@ export function InwardForm({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          disabled={fields.length === 1}
+                          disabled={fields.length === 1 || received}
                           onClick={() => remove(index)}
                         >
                           <Trash2 className="h-4 w-4 text-destructive" />

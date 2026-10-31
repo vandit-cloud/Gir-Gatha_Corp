@@ -8,7 +8,6 @@ import { revalidatePath } from "next/cache";
 import { nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
 import { applyStockMovement } from "@/lib/services/inventory";
 import { receiveLinesAgainstPurchaseOrder, reverseReceiptFromPurchaseOrder } from "@/lib/services/purchase-order";
-import { repostDocumentStock } from "@/lib/services/document-stock";
 import { logInwardWastageChanges } from "@/lib/services/inward-wastage";
 import { notifyRoleByName } from "@/lib/services/notifications";
 import { validateUpload, uploadObject, getSignedDownloadUrl, deleteObject } from "@/lib/storage";
@@ -18,8 +17,8 @@ import { createInwardSchema, updateInwardSchema, type CreateInwardInput } from "
 import { assertSeparateApprover } from "@/lib/services/approval-policy";
 
 /**
- * Statuses an inward can still be edited in. Editing a RECEIVED inward also corrects
- * the stock and PO receipts it already posted (see updateInwardAction).
+ * Statuses an inward can still be edited in. Editing a RECEIVED inward corrects only the
+ * vendor's side (its lines and PO receipts), never warehouse stock (see updateInwardAction).
  */
 const EDITABLE_INWARD_STATUSES: InwardStatus[] = [InwardStatus.DRAFT, InwardStatus.APPROVED, InwardStatus.RECEIVED];
 
@@ -142,6 +141,19 @@ export async function updateInwardAction(
         throw new Error("Only draft, approved or received inwards can be edited.");
       }
       const received = existing.status === InwardStatus.RECEIVED;
+      // Warehouse stock moves once, when the inward is received. After that an edit only
+      // changes the vendor's side, so where the stock went and which items it was must stay put.
+      if (received) {
+        if (data.warehouseId !== existing.warehouseId) {
+          throw new Error("The warehouse of a received inward can't be changed. Use a stock transfer to move the stock.");
+        }
+        const itemList = (lines: readonly { itemId: string }[]) => lines.map((l) => l.itemId).sort().join("|");
+        if (itemList(data.items) !== itemList(existing.items)) {
+          throw new Error(
+            "Items can't be added, removed or swapped on a received inward. Raise a new inward for a missed item, or use a stock adjustment.",
+          );
+        }
+      }
       // Give back this inward's old PO receipts first, so the linkage and remaining-qty
       // checks below see the PO as if this inward had never been received.
       if (received && existing.purchaseOrderId) {
@@ -197,20 +209,8 @@ export async function updateInwardAction(
         },
       });
 
+      // No stock movement here: warehouse corrections go through a stock adjustment or transfer.
       if (received) {
-        // Wastage typed after receipt comes out of the vendor's delivery only (the line's
-        // quantity and the PO receipt), never the warehouse stock. So stock follows the
-        // received amount (quantity + wastage): moving units into the Wastage box posts nothing.
-        const receivedQty = (item: { quantity: Prisma.Decimal.Value; wastageQty: Prisma.Decimal.Value }) =>
-          new Prisma.Decimal(item.quantity).plus(item.wastageQty);
-        await repostDocumentStock(tx, {
-          referenceType: "StockInward",
-          referenceId: id,
-          referenceNumber: existing.inwardNumber,
-          userId: user.id,
-          oldLines: existing.items.map((item) => ({ itemId: item.itemId, warehouseId: existing.warehouseId, quantity: receivedQty(item) })),
-          newLines: data.items.map((item) => ({ itemId: item.itemId, warehouseId: data.warehouseId, quantity: receivedQty(item) })),
-        });
         await logInwardWastageChanges(tx, {
           inward: { id, warehouseId: data.warehouseId, supplierId: data.supplierId || null },
           userId: user.id,

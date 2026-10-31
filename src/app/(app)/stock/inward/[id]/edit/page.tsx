@@ -80,6 +80,7 @@ export default async function EditStockInwardPage({
       <InwardForm
         mode="edit"
         inwardId={inward.id}
+        received={received}
         warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))}
         suppliers={suppliers.map((s) => ({ id: s.id, companyName: s.companyName }))}
         items={items.map((i) => ({
