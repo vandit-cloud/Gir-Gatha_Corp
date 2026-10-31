@@ -14,7 +14,7 @@ function sumByItem(lines: readonly WastageLine[]) {
 /**
  * Logs what changed in a received inward's Wastage boxes on the Wastage page, one
  * INWARD row per item: +10 when 10 is first entered, +5 when it is raised to 15, -3 when
- * lowered. A log only — the stock was already corrected through the line's quantity.
+ * lowered. A log only — it moves no stock (wastage comes out of the vendor's delivery).
  * Pass the lines as they were before (none, when the inward is first received) and after.
  */
 export async function logInwardWastageChanges(

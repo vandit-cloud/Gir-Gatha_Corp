@@ -198,13 +198,18 @@ export async function updateInwardAction(
       });
 
       if (received) {
+        // Wastage typed after receipt comes out of the vendor's delivery only (the line's
+        // quantity and the PO receipt), never the warehouse stock. So stock follows the
+        // received amount (quantity + wastage): moving units into the Wastage box posts nothing.
+        const receivedQty = (item: { quantity: Prisma.Decimal.Value; wastageQty: Prisma.Decimal.Value }) =>
+          new Prisma.Decimal(item.quantity).plus(item.wastageQty);
         await repostDocumentStock(tx, {
           referenceType: "StockInward",
           referenceId: id,
           referenceNumber: existing.inwardNumber,
           userId: user.id,
-          oldLines: existing.items.map((item) => ({ itemId: item.itemId, warehouseId: existing.warehouseId, quantity: item.quantity })),
-          newLines: data.items.map((item) => ({ itemId: item.itemId, warehouseId: data.warehouseId, quantity: item.quantity })),
+          oldLines: existing.items.map((item) => ({ itemId: item.itemId, warehouseId: existing.warehouseId, quantity: receivedQty(item) })),
+          newLines: data.items.map((item) => ({ itemId: item.itemId, warehouseId: data.warehouseId, quantity: receivedQty(item) })),
         });
         await logInwardWastageChanges(tx, {
           inward: { id, warehouseId: data.warehouseId, supplierId: data.supplierId || null },
