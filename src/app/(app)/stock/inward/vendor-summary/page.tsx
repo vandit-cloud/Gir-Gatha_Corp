@@ -3,7 +3,7 @@ import { format, parseISO } from "date-fns";
 import { CalendarSearch, Download, PackageCheck, PackageX, Trash, Truck } from "lucide-react";
 import { requirePermission } from "@/lib/auth/guard";
 import { prisma } from "@/lib/prisma";
-import { getVendorSummary } from "@/lib/services/inward-vendor-summary";
+import { getVendorSummary, itemsLabel, parseItemIds } from "@/lib/services/inward-vendor-summary";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { VendorSummaryFilters } from "@/components/stock-inward/vendor-summary-filters";
@@ -24,7 +24,12 @@ export default async function VendorSummaryPage({
   await requirePermission("STOCK_INWARD_VIEW");
   const sp = await searchParams;
   const pick = (key: string) => (typeof sp[key] === "string" ? (sp[key] as string) : undefined);
-  const filters = { supplierId: pick("supplierId"), itemId: pick("itemId"), from: pick("from"), to: pick("to") };
+  const filters = {
+    supplierId: pick("supplierId"),
+    itemIds: parseItemIds(pick("items"), pick("itemId")),
+    from: pick("from"),
+    to: pick("to"),
+  };
 
   const [suppliers, items, result] = await Promise.all([
     prisma.supplier.findMany({ orderBy: { companyName: "asc" }, select: { id: true, companyName: true } }),
@@ -36,9 +41,16 @@ export default async function VendorSummaryPage({
     filters.supplierId ? getVendorSummary(filters) : null,
   ]);
   const summary = result?.ok ? result.data : null;
-  const exportHref = summary ? `/api/exports/inward-vendor-summary?${new URLSearchParams(
-    Object.entries(filters).filter((entry): entry is [string, string] => !!entry[1]),
-  ).toString()}` : null;
+  const exportParams = new URLSearchParams();
+  if (filters.supplierId) exportParams.set("supplierId", filters.supplierId);
+  if (filters.itemIds.length) exportParams.set("items", filters.itemIds.join(","));
+  if (filters.from) exportParams.set("from", filters.from);
+  if (filters.to) exportParams.set("to", filters.to);
+  const exportHref = summary ? `/api/exports/inward-vendor-summary?${exportParams.toString()}` : null;
+  // A grand total only where it adds up two or more items of the same unit; for a unit with one
+  // item it would just repeat that item's own total.
+  const grandTotals = summary ? summary.unitTotals.filter((u) => u.items > 1) : [];
+  const showUnitTotals = grandTotals.length > 0;
 
   return (
     <div className="space-y-6">
@@ -63,7 +75,12 @@ export default async function VendorSummaryPage({
 
       <Card>
         <CardContent className="pt-6">
-          <VendorSummaryFilters suppliers={suppliers} items={items} initial={filters} />
+          <VendorSummaryFilters
+            key={`${filters.supplierId}|${filters.itemIds.join(",")}|${filters.from}|${filters.to}`}
+            suppliers={suppliers}
+            items={items}
+            initial={filters}
+          />
         </CardContent>
       </Card>
 
@@ -77,7 +94,7 @@ export default async function VendorSummaryPage({
         <EmptyState
           icon={PackageX}
           title="Nothing received in this period"
-          description={`No received inwards from ${summary.supplierName}${summary.itemName ? ` for ${summary.itemName}` : ""} between ${day(summary.from)} and ${day(summary.to)}.`}
+          description={`No received inwards from ${summary.supplierName}${summary.itemNames.length ? ` for ${itemsLabel(summary.itemNames)}` : ""} between ${day(summary.from)} and ${day(summary.to)}.`}
         />
       )}
 
@@ -86,7 +103,7 @@ export default async function VendorSummaryPage({
           <p className="text-sm text-muted-foreground">
             <strong className="text-foreground">{summary.supplierName}</strong>
             {" · "}
-            {summary.itemName ?? "All items"}
+            {itemsLabel(summary.itemNames)}
             {" · "}
             {day(summary.from)} – {day(summary.to)}
           </p>
@@ -105,12 +122,12 @@ export default async function VendorSummaryPage({
               </>
             ) : (
               <>
-                <SummaryTile icon={PackageCheck} label="Items received" lines={[`${summary.totals.length}`]} />
                 <SummaryTile
-                  icon={Trash}
-                  label="Items with wastage"
-                  lines={[`${summary.totals.filter((t) => t.wastage > 0).length}`]}
+                  icon={PackageCheck}
+                  label={`Received (good stock) · ${summary.totals.length} items`}
+                  lines={summary.unitTotals.map((u) => `${qty(u.received)} ${u.unit}`)}
                 />
+                <SummaryTile icon={Trash} label="Wastage" lines={summary.unitTotals.map((u) => `${qty(u.wastage)} ${u.unit}`)} />
               </>
             )}
           </div>
@@ -144,6 +161,22 @@ export default async function VendorSummaryPage({
                       </TableRow>
                     ))}
                   </TableBody>
+                  {showUnitTotals && (
+                    <TableFooter>
+                      {grandTotals.map((u) => (
+                        <TableRow key={`unit-${u.unit}`} className="font-semibold">
+                          <TableCell>
+                            GRAND TOTAL ({u.unit}) · {u.items} {u.items === 1 ? "item" : "items"}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">{u.deliveries}</TableCell>
+                          <TableCell className="text-right tabular-nums">{qty(u.delivered)}</TableCell>
+                          <TableCell className="text-right tabular-nums">{qty(u.wastage)}</TableCell>
+                          <TableCell className="text-right tabular-nums">{qty(u.received)}</TableCell>
+                          <TableCell>{u.unit}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableFooter>
+                  )}
                 </Table>
               </div>
             </CardContent>
@@ -203,6 +236,21 @@ export default async function VendorSummaryPage({
                         <TableCell colSpan={2}>{t.unit}</TableCell>
                       </TableRow>
                     ))}
+                    {showUnitTotals &&
+                      grandTotals.map((u) => (
+                        <TableRow key={`grand-${u.unit}`} className="border-t-2 font-bold">
+                          <TableCell colSpan={4}>
+                            GRAND TOTAL ({u.unit}) · {u.deliveries} {u.deliveries === 1 ? "delivery" : "deliveries"}
+                          </TableCell>
+                          <TableCell>
+                            {u.items} {u.items === 1 ? "item" : "items"}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">{qty(u.delivered)}</TableCell>
+                          <TableCell className="text-right tabular-nums">{qty(u.wastage)}</TableCell>
+                          <TableCell className="text-right tabular-nums">{qty(u.received)}</TableCell>
+                          <TableCell colSpan={2}>{u.unit}</TableCell>
+                        </TableRow>
+                      ))}
                   </TableFooter>
                 </Table>
               </div>

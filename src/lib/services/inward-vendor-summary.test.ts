@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
-const { checkRange, maxEndDate, totalsByItem, fileSafe } = await import("./inward-vendor-summary");
+const { checkRange, maxEndDate, totalsByItem, totalsByUnit, fileSafe, parseItemIds, itemsLabel } = await import(
+  "./inward-vendor-summary"
+);
 
 describe("vendor summary period", () => {
   it("allows any period up to one calendar month", () => {
@@ -52,6 +54,28 @@ describe("vendor summary totals", () => {
       { itemId: "Banana", itemName: "Banana", unit: "KG", deliveries: 2, delivered: 105.3, wastage: 5.2, received: 100.1 },
       { itemId: "Leaves", itemName: "Leaves", unit: "PCS", deliveries: 1, delivered: 260, wastage: 10, received: 250 },
     ]);
+  });
+
+  it("adds a grand total per unit, never across units", () => {
+    expect(
+      totalsByUnit([
+        line("A", "Banana", "KG", 50, 0),
+        line("B", "Onion", "KG", 30, 2),
+        line("B", "Leaves", "PCS", 250, 10),
+      ]),
+    ).toEqual([
+      { unit: "KG", items: 2, deliveries: 2, delivered: 82, wastage: 2, received: 80 },
+      { unit: "PCS", items: 1, deliveries: 1, delivered: 260, wastage: 10, received: 250 },
+    ]);
+  });
+
+  it("reads the item choice from the URL and labels it", () => {
+    expect(parseItemIds("a, b,,c", null)).toEqual(["a", "b", "c"]);
+    expect(parseItemIds(null, "x")).toEqual(["x"]);
+    expect(parseItemIds(undefined, undefined)).toEqual([]);
+    expect(itemsLabel([])).toBe("All items");
+    expect(itemsLabel(["Banana", "Leaves"])).toBe("Banana, Leaves");
+    expect(itemsLabel(["a", "b", "c", "d"])).toBe("4 items");
   });
 
   it("makes file-name-safe text", () => {

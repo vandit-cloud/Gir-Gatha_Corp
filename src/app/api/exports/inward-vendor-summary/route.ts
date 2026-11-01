@@ -6,7 +6,7 @@ import { requirePermission } from "@/lib/auth/guard";
 import { writeAuditLog } from "@/lib/audit";
 import { COMPANY_NAME } from "@/lib/brand";
 import { addLetterhead, fileResponseHeaders } from "@/lib/services/export";
-import { fileSafe, getVendorSummary } from "@/lib/services/inward-vendor-summary";
+import { fileSafe, getVendorSummary, parseItemIds } from "@/lib/services/inward-vendor-summary";
 
 /** Whole numbers as "1,035", fractions as "72.5" (a single "#,##0.###" would show "1,035."). */
 const qtyFormat = (value: unknown) => (Number.isInteger(value) ? "#,##0" : "#,##0.###");
@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
     const sp = request.nextUrl.searchParams;
     const filters = {
       supplierId: sp.get("supplierId") ?? undefined,
-      itemId: sp.get("itemId") ?? undefined,
+      itemIds: parseItemIds(sp.get("items"), sp.get("itemId")),
       from: sp.get("from") ?? undefined,
       to: sp.get("to") ?? undefined,
     };
@@ -30,6 +30,8 @@ export async function GET(request: NextRequest) {
       });
     }
     const s = result.data;
+    // Grand totals only where two or more items share a unit (see the page).
+    const grandTotals = s.unitTotals.filter((u) => u.items > 1);
     const period = `${format(parseISO(s.from), "dd MMM yyyy")} – ${format(parseISO(s.to), "dd MMM yyyy")}`;
 
     const workbook = new ExcelJS.Workbook();
@@ -40,7 +42,7 @@ export async function GET(request: NextRequest) {
     // Rows 1-3 are the letterhead; details start at row 5.
     const details: [string, string][] = [
       ["Vendor", s.supplierName],
-      ["Item", s.itemName ?? "All items"],
+      ["Items", s.itemNames.length ? s.itemNames.join(", ") : "All items"],
       ["Period", period],
       ["Deliveries", String(s.deliveries)],
       ["Counted", "Received inwards only"],
@@ -70,6 +72,19 @@ export async function GET(request: NextRequest) {
     for (const t of s.totals) {
       const row = sheet.addRow([t.itemName, t.deliveries, t.delivered, t.wastage, t.received, t.unit]);
       row.font = { bold: true };
+      numberCells(row, [3, 4, 5]);
+    }
+    for (const u of grandTotals) {
+      const row = sheet.addRow([
+        `GRAND TOTAL (${u.unit}) · ${u.items} ${u.items === 1 ? "item" : "items"}`,
+        u.deliveries,
+        u.delivered,
+        u.wastage,
+        u.received,
+        u.unit,
+      ]);
+      row.font = { bold: true };
+      row.eachCell((cell) => (cell.border = { top: { style: "double" } }));
       numberCells(row, [3, 4, 5]);
     }
 
@@ -109,6 +124,23 @@ export async function GET(request: NextRequest) {
       row.eachCell((cell) => (cell.border = { top: { style: "thin" } }));
       numberCells(row, [6, 7, 8]);
     }
+    for (const u of grandTotals) {
+      const row = sheet.addRow([
+        `GRAND TOTAL (${u.unit})`,
+        `${u.deliveries} ${u.deliveries === 1 ? "delivery" : "deliveries"}`,
+        "",
+        "",
+        `${u.items} ${u.items === 1 ? "item" : "items"}`,
+        u.delivered,
+        u.wastage,
+        u.received,
+        u.unit,
+        "",
+      ]);
+      row.font = { bold: true };
+      row.eachCell((cell) => (cell.border = { top: { style: "double" } }));
+      numberCells(row, [6, 7, 8]);
+    }
 
     [14, 20, 16, 14, 22, 12, 12, 12, 8, 24].forEach((width, i) => (sheet.getColumn(i + 1).width = width));
 
@@ -119,7 +151,7 @@ export async function GET(request: NextRequest) {
       newValues: { ...filters, rowCount: s.lines.length },
     });
 
-    const fileName = `${fileSafe(s.supplierName)}_${fileSafe(s.itemName ?? "All-items")}_${format(parseISO(s.from), "dd-MMM-yyyy")}_to_${format(parseISO(s.to), "dd-MMM-yyyy")}.xlsx`;
+    const fileName = `${fileSafe(s.supplierName)}_${fileSafe(s.itemNames.length === 1 ? s.itemNames[0] : s.itemNames.length ? `${s.itemNames.length}-items` : "All-items")}_${format(parseISO(s.from), "dd-MMM-yyyy")}_to_${format(parseISO(s.to), "dd-MMM-yyyy")}.xlsx`;
     const buffer = await workbook.xlsx.writeBuffer();
     return new Response(new Uint8Array(buffer), {
       headers: fileResponseHeaders(fileName, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),

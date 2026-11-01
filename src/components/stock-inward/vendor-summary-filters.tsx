@@ -11,11 +11,10 @@ import {
   subMonths,
   subWeeks,
 } from "date-fns";
-import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ItemCombobox } from "@/components/shared/item-combobox";
+import { ItemMultiSelect } from "@/components/stock-inward/item-multi-select";
 import { checkRange, maxEndDate } from "@/lib/services/inward-vendor-summary-range";
 
 type Supplier = { id: string; companyName: string };
@@ -43,23 +42,27 @@ export function VendorSummaryFilters({
 }: {
   suppliers: Supplier[];
   items: Item[];
-  initial: { supplierId?: string; itemId?: string; from?: string; to?: string };
+  /** `itemIds` empty = all items. */
+  initial: { supplierId?: string; itemIds: string[]; from?: string; to?: string };
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [supplierId, setSupplierId] = useState(initial.supplierId ?? "");
-  const [itemId, setItemId] = useState(initial.itemId ?? "");
+  const [itemPick, setItemPick] = useState({ allItems: initial.itemIds.length === 0, selected: initial.itemIds });
   const [from, setFrom] = useState(initial.from ?? presets()[2].from);
   const [to, setTo] = useState(initial.to ?? presets()[2].to);
   const [error, setError] = useState<string | null>(null);
 
-  function run(next = { supplierId, itemId, from, to }) {
+  function run(next = { supplierId, from, to }) {
     if (!next.supplierId) return setError("Pick a vendor.");
+    if (!itemPick.allItems && itemPick.selected.length === 0) {
+      return setError("Tick at least one item, or tick Select all items.");
+    }
     const range = checkRange(next.from, next.to);
     if (!range.ok) return setError(range.error);
     setError(null);
     const params = new URLSearchParams({ supplierId: next.supplierId, from: next.from, to: next.to });
-    if (next.itemId) params.set("itemId", next.itemId);
+    if (!itemPick.allItems) params.set("items", itemPick.selected.join(","));
     startTransition(() => router.push(`?${params.toString()}`));
   }
 
@@ -89,21 +92,13 @@ export function VendorSummaryFilters({
         </div>
 
         <div className="space-y-1">
-          <label className="text-xs text-muted-foreground">Item</label>
-          <div className="flex items-center gap-1">
-            <ItemCombobox
-              items={items}
-              value={itemId || undefined}
-              onChange={setItemId}
-              placeholder="All items"
-              className="w-60"
-            />
-            {itemId && (
-              <Button type="button" variant="ghost" size="icon" onClick={() => setItemId("")} aria-label="Show all items">
-                <X className="h-4 w-4" />
-              </Button>
-            )}
-          </div>
+          <label className="text-xs text-muted-foreground">Items</label>
+          <ItemMultiSelect
+            items={items}
+            allItems={itemPick.allItems}
+            selected={itemPick.selected}
+            onChange={setItemPick}
+          />
         </div>
 
         <div className="space-y-1">
@@ -143,7 +138,7 @@ export function VendorSummaryFilters({
             onClick={() => {
               setFrom(p.from);
               setTo(p.to);
-              if (supplierId) run({ supplierId, itemId, from: p.from, to: p.to });
+              if (supplierId) run({ supplierId, from: p.from, to: p.to });
             }}
           >
             {p.label}

@@ -13,7 +13,8 @@ export { checkRange, maxEndDate } from "@/lib/services/inward-vendor-summary-ran
 
 export type VendorSummaryFilters = {
   supplierId?: string;
-  itemId?: string;
+  /** Items to include; empty = every item. */
+  itemIds?: string[];
   /** yyyy-MM-dd */
   from?: string;
   /** yyyy-MM-dd */
@@ -50,12 +51,15 @@ export type VendorSummaryTotal = {
 
 export type VendorSummary = {
   supplierName: string;
-  itemName: string | null;
+  /** Names of the chosen items; empty when the report covers all items. */
+  itemNames: string[];
   from: string;
   to: string;
   lines: VendorSummaryLine[];
   /** One row per item (and unit), so kg and pieces are never added together. */
   totals: VendorSummaryTotal[];
+  /** Grand total per unit across all items in the report. */
+  unitTotals: VendorSummaryUnitTotal[];
   deliveries: number;
 };
 
@@ -81,6 +85,37 @@ export function totalsByItem(lines: readonly VendorSummaryLine[]): VendorSummary
     .sort((a, b) => a.itemName.localeCompare(b.itemName));
 }
 
+export type VendorSummaryUnitTotal = {
+  unit: string;
+  items: number;
+  deliveries: number;
+  delivered: number;
+  wastage: number;
+  received: number;
+};
+
+/**
+ * Grand totals across items, one per unit (all KG together, all PCS together); different
+ * units are never added up. `deliveries` counts distinct inwards that brought that unit.
+ */
+export function totalsByUnit(lines: readonly VendorSummaryLine[]): VendorSummaryUnitTotal[] {
+  const map = new Map<string, VendorSummaryUnitTotal & { inwards: Set<string>; itemSet: Set<string> }>();
+  for (const line of lines) {
+    const row =
+      map.get(line.unit) ??
+      { unit: line.unit, items: 0, deliveries: 0, delivered: 0, wastage: 0, received: 0, inwards: new Set<string>(), itemSet: new Set<string>() };
+    row.inwards.add(line.inwardId);
+    row.itemSet.add(line.itemId);
+    row.delivered = round3(row.delivered + line.delivered);
+    row.wastage = round3(row.wastage + line.wastage);
+    row.received = round3(row.received + line.received);
+    map.set(line.unit, row);
+  }
+  return [...map.values()]
+    .map(({ inwards, itemSet, ...row }) => ({ ...row, items: itemSet.size, deliveries: inwards.size }))
+    .sort((a, b) => a.unit.localeCompare(b.unit));
+}
+
 /**
  * Loads the summary, or returns a user-facing error. Inward dates are stored as UTC midnight
  * of the chosen day, so the period is matched in UTC to land on exactly those days.
@@ -92,15 +127,18 @@ export async function getVendorSummary(
   const range = checkRange(filters.from, filters.to);
   if (!range.ok) return range;
 
-  const [supplier, item] = await Promise.all([
+  const itemIds = [...new Set(filters.itemIds ?? [])];
+  const [supplier, items] = await Promise.all([
     prisma.supplier.findUnique({ where: { id: filters.supplierId }, select: { companyName: true } }),
-    filters.itemId ? prisma.item.findUnique({ where: { id: filters.itemId }, select: { name: true } }) : null,
+    itemIds.length
+      ? prisma.item.findMany({ where: { id: { in: itemIds } }, select: { name: true }, orderBy: { name: "asc" } })
+      : [],
   ]);
   if (!supplier) return { ok: false, error: "That vendor was not found." };
-  if (filters.itemId && !item) return { ok: false, error: "That item was not found." };
+  if (items.length !== itemIds.length) return { ok: false, error: "One of the chosen items was not found." };
 
   const where: Prisma.StockInwardItemWhereInput = {
-    ...(filters.itemId ? { itemId: filters.itemId } : {}),
+    ...(itemIds.length ? { itemId: { in: itemIds } } : {}),
     inward: {
       supplierId: filters.supplierId,
       status: InwardStatus.RECEIVED,
@@ -152,11 +190,12 @@ export async function getVendorSummary(
     ok: true,
     data: {
       supplierName: supplier.companyName,
-      itemName: item?.name ?? null,
+      itemNames: items.map((i) => i.name),
       from: filters.from as string,
       to: filters.to as string,
       lines,
       totals: totalsByItem(lines),
+      unitTotals: totalsByUnit(lines),
       deliveries: new Set(lines.map((l) => l.inwardId)).size,
     },
   };
@@ -165,4 +204,16 @@ export async function getVendorSummary(
 /** A file-name-safe piece: "Miller Group" → "Miller-Group". */
 export function fileSafe(text: string): string {
   return text.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "report";
+}
+
+/** Reads the item choice from the URL: `items=a,b` (or the older single `itemId`). Empty = all. */
+export function parseItemIds(items?: string | null, itemId?: string | null): string[] {
+  const raw = items ?? itemId ?? "";
+  return raw.split(",").map((id) => id.trim()).filter(Boolean);
+}
+
+/** How the item choice reads in headings: "All items", "Banana", "Banana, Leaves", "5 items". */
+export function itemsLabel(names: readonly string[]): string {
+  if (names.length === 0) return "All items";
+  return names.length <= 3 ? names.join(", ") : `${names.length} items`;
 }
