@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { format } from "date-fns";
 import { notFound } from "next/navigation";
-import { requirePermission } from "@/lib/auth/guard";
+import { hasPermission, requirePermission } from "@/lib/auth/guard";
 import { LedgerTxnType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
@@ -132,6 +132,19 @@ export default async function ReportsPage({
       />
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {/* Lives under Stock Inward (its own layout and Excel), listed here so it's easy to find. */}
+        {hasPermission(user, "STOCK_INWARD_VIEW") && (
+          <Link href="/stock/inward/vendor-summary">
+            <Card className="h-full transition-shadow hover:shadow-md">
+              <CardHeader>
+                <CardTitle className="text-base">Vendor Summary</CardTitle>
+                <CardDescription>
+                  Total quantity of an item received from a vendor over any period up to one month, with Excel download.
+                </CardDescription>
+              </CardHeader>
+            </Card>
+          </Link>
+        )}
         {REPORT_GROUPS.map((group) =>
           group.reports
             .filter((reportDef) => canAccessReport(reportDef.type, user.permissions))

@@ -29,7 +29,7 @@ async function readLogo(): Promise<Buffer | null> {
 }
 
 /** Company letterhead (logo + name + report title + timestamp) in rows 1-4; the data table starts at row 5. */
-async function addLetterhead(workbook: ExcelJS.Workbook, sheet: ExcelJS.Worksheet, title: string) {
+export async function addLetterhead(workbook: ExcelJS.Workbook, sheet: ExcelJS.Worksheet, title: string) {
   const logo = await readLogo();
   const textCol = logo ? 2 : 1;
   const argb = (hex: string) => `FF${hex.slice(1)}`;
