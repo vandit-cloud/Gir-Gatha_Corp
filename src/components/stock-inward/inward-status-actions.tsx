@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { RejectDialog } from "@/components/shared/reject-dialog";
-import { Pencil, Printer, Trash2 } from "lucide-react";
+import { PackagePlus, Pencil, Printer, Trash2 } from "lucide-react";
 import {
   submitInwardForApprovalAction,
   approveInwardAction,
@@ -22,6 +22,7 @@ export function InwardStatusActions({
   canApprove,
   canPrint,
   canDelete,
+  canAddDelivery = false,
 }: {
   inwardId: string;
   status: "DRAFT" | "PENDING" | "APPROVED" | "RECEIVED" | "CANCELLED";
@@ -30,6 +31,8 @@ export function InwardStatusActions({
   canPrint: boolean;
   /** Super Admin only — permanently delete a draft, pending or cancelled inward. */
   canDelete: boolean;
+  /** Opens a new inward filed under this one as its next delivery (INW-…/B). */
+  canAddDelivery?: boolean;
 }) {
   const router = useRouter();
   const refresh = () => router.refresh();
@@ -41,6 +44,14 @@ export function InwardStatusActions({
         <Button variant="outline" asChild>
           <Link href={`/stock/inward/${inwardId}/print`}>
             <Printer className="mr-2 h-4 w-4" /> Print
+          </Link>
+        </Button>
+      )}
+
+      {canAddDelivery && status !== "CANCELLED" && (
+        <Button variant="outline" asChild>
+          <Link href={`/stock/inward/new?followUpOf=${inwardId}`}>
+            <PackagePlus className="mr-2 h-4 w-4" /> Add Next Delivery
           </Link>
         </Button>
       )}

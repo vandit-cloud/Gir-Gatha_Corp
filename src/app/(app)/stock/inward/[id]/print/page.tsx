@@ -20,6 +20,7 @@ export default async function PrintStockInwardPage({
     include: {
       supplier: true,
       purchaseOrder: true,
+      parentInward: { select: { inwardNumber: true } },
       warehouse: true,
       vehicle: true,
       driver: true,
@@ -66,6 +67,15 @@ export default async function PrintStockInwardPage({
             <p className="text-xs uppercase text-muted-foreground">Purchase Order</p>
             <p className="font-medium">{inward.purchaseOrder?.poNumber ?? "—"}</p>
           </div>
+          {inward.parentInward && (
+            <div className="col-span-2">
+              <p className="text-xs uppercase text-muted-foreground">Next Delivery Of</p>
+              <p className="font-medium">
+                {inward.parentInward.inwardNumber}
+                {inward.purchaseOrder && ` · against ${inward.purchaseOrder.poNumber}`}
+              </p>
+            </div>
+          )}
           <div>
             <p className="text-xs uppercase text-muted-foreground">Invoice Number</p>
             <p className="font-medium">{inward.invoiceNumber ?? "—"}</p>

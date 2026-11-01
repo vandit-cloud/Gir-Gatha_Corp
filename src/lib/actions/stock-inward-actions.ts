@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth/guard";
 import { writeAuditLog } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
-import { nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
+import { followUpInwardNumber, nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
 import { applyStockMovement } from "@/lib/services/inventory";
 import { receiveLinesAgainstPurchaseOrder, reverseReceiptFromPurchaseOrder } from "@/lib/services/purchase-order";
 import { logInwardWastageChanges } from "@/lib/services/inward-wastage";
@@ -70,17 +70,45 @@ async function assertInwardPoLinkage(
   }
 }
 
+/**
+ * The first inward of a follow-up's delivery set. Picking a follow-up (…/B) as the parent
+ * still files the new delivery under the first one, so the set never nests.
+ */
+async function resolveFollowUpRoot(tx: Prisma.TransactionClient, data: CreateInwardInput) {
+  const picked = await tx.stockInward.findUnique({
+    where: { id: data.parentInwardId as string },
+    select: { id: true, parentInwardId: true },
+  });
+  if (!picked) throw new Error("The earlier inward this delivery follows was not found.");
+  const root = await tx.stockInward.findUniqueOrThrow({
+    where: { id: picked.parentInwardId ?? picked.id },
+    include: { followUps: { select: { inwardNumber: true } } },
+  });
+  if (root.status === InwardStatus.CANCELLED) {
+    throw new Error(`${root.inwardNumber} is cancelled, so it can't take a next delivery. Raise a new inward instead.`);
+  }
+  if (root.supplierId && data.supplierId !== root.supplierId) {
+    throw new Error(`A next delivery must be from the same supplier as ${root.inwardNumber}.`);
+  }
+  return root;
+}
+
 export async function createInwardAction(input: unknown): Promise<ActionResult<{ id: string }>> {
   try {
     const user = await requirePermission("STOCK_INWARD_CREATE");
     const data = createInwardSchema.parse(input);
 
     const created = await prisma.$transaction(async (tx) => {
-      await assertInwardPoLinkage(tx, data);
-      const inwardNumber = await nextDocumentNumber(tx, "STOCK_INWARD");
+      const root = data.parentInwardId ? await resolveFollowUpRoot(tx, data) : null;
+      // A follow-up stays on its set's PO even after an earlier delivery fully received it.
+      await assertInwardPoLinkage(tx, data, root?.purchaseOrderId ?? null);
+      const inwardNumber = root
+        ? followUpInwardNumber(root.inwardNumber, root.followUps.map((f) => f.inwardNumber))
+        : await nextDocumentNumber(tx, "STOCK_INWARD");
       return tx.stockInward.create({
         data: {
           inwardNumber,
+          parentInwardId: root?.id ?? null,
           date: new Date(data.date),
           supplierId: data.supplierId || null,
           purchaseOrderId: data.purchaseOrderId || null,
@@ -121,6 +149,7 @@ export async function createInwardAction(input: unknown): Promise<ActionResult<{
       newValues: data,
     });
     revalidatePath("/stock/inward");
+    if (data.parentInwardId) revalidatePath(`/stock/inward/${data.parentInwardId}`);
     return { ok: true, data: { id: created.id } };
   } catch (error) {
     return actionError(error);
@@ -491,6 +520,10 @@ export async function deleteInwardAction(id: string): Promise<ActionResult> {
             ? "Received inwards cannot be deleted — use a stock adjustment to correct stock."
             : "Only draft, pending or cancelled inwards can be deleted. Cancel this inward first.",
         );
+      }
+      const followUps = await tx.stockInward.count({ where: { parentInwardId: id } });
+      if (followUps > 0) {
+        throw new Error("This inward has later deliveries (…/B, /C) filed under it. Delete those first.");
       }
       const attachmentIds = inward.attachments.map((a) => a.id);
       await tx.documentAccessLog.deleteMany({ where: { attachmentId: { in: attachmentIds } } });

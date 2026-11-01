@@ -63,6 +63,22 @@ type PoOption = {
   }[];
 };
 
+/** An earlier inward this one can be the next delivery of (see FollowUpPicker). */
+export type FollowUpOption = {
+  id: string;
+  inwardNumber: string;
+  /** "dd MMM yyyy" */
+  date: string;
+  status: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  purchaseOrderId: string | null;
+  poNumber: string | null;
+  warehouseId: string;
+  /** The number the new delivery will get, e.g. INW-2026-000045/B. */
+  nextNumber: string;
+};
+
 const NONE = "__none__";
 const RECEIVABLE_PO_STATUSES = ["APPROVED", "PARTIALLY_RECEIVED"];
 const PO_STATUS_LABEL: Record<string, string> = {
@@ -99,6 +115,7 @@ export function InwardForm({
   inwardId,
   defaultValues,
   received = false,
+  followUpOptions = [],
 }: {
   warehouses: WarehouseOption[];
   suppliers: SupplierOption[];
@@ -111,6 +128,8 @@ export function InwardForm({
   defaultValues?: CreateInwardInput;
   /** Editing a received inward: its warehouse and item list are locked (stock already went in). */
   received?: boolean;
+  /** Create mode: earlier inwards this one can be filed under as the next delivery (…/B). */
+  followUpOptions?: FollowUpOption[];
 }) {
   const router = useRouter();
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
@@ -128,6 +147,7 @@ export function InwardForm({
     resolver: zodResolver(createInwardSchema),
     defaultValues: defaultValues ?? {
       date: format(new Date(), "yyyy-MM-dd"),
+      parentInwardId: null,
       supplierId: null,
       purchaseOrderId: null,
       invoiceNumber: "",
@@ -143,6 +163,18 @@ export function InwardForm({
 
   const supplierId = watch("supplierId");
   const purchaseOrderId = watch("purchaseOrderId");
+  const parentInwardId = watch("parentInwardId");
+  const parentInward = followUpOptions.find((o) => o.id === parentInwardId);
+
+  /** Filing this inward under an earlier one copies that delivery's supplier, PO and warehouse. */
+  function handleParentChange(id: string | null) {
+    setValue("parentInwardId", id);
+    const parent = followUpOptions.find((o) => o.id === id);
+    if (!parent) return;
+    setValue("supplierId", parent.supplierId);
+    setValue("purchaseOrderId", parent.purchaseOrderId);
+    setValue("warehouseId", parent.warehouseId, { shouldValidate: true });
+  }
 
   const eligiblePOs = useMemo(
     () => purchaseOrders.filter((po) => !supplierId || po.supplierId === supplierId),
@@ -247,6 +279,48 @@ export function InwardForm({
       onSubmit={handleSubmit(onSubmit, () => toast.error("Please fix the highlighted fields before saving."))}
       className="space-y-6"
     >
+      {mode === "create" && followUpOptions.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Next Delivery Of (optional)</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <Select
+              value={parentInwardId ?? NONE}
+              onValueChange={(v) => {
+                if (!v) return;
+                handleParentChange(v === NONE ? null : v);
+              }}
+            >
+              <SelectTrigger className="w-full sm:max-w-xl">
+                <SelectValue placeholder="No — this is a new delivery" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>No — this is a new delivery</SelectItem>
+                {followUpOptions.map((o) => (
+                  <SelectItem key={o.id} value={o.id}>
+                    {o.inwardNumber} · {o.date}
+                    {o.supplierName && ` · ${o.supplierName}`}
+                    {o.poNumber && ` · ${o.poNumber}`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription>
+              {parentInward ? (
+                <>
+                  This will be saved as <strong>{parentInward.nextNumber}</strong>, the next delivery against{" "}
+                  {parentInward.inwardNumber}
+                  {parentInward.poNumber && ` (${parentInward.poNumber})`}. It gets its own date, approval and receipt.
+                </>
+              ) : (
+                "Pick the earlier inward if the same vendor delivered more items of that order later (e.g. banana on the 31st, leaves the next morning)."
+              )}
+            </FieldDescription>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Inward Details</CardTitle>

@@ -38,6 +38,8 @@ export const inwardItemInputSchema = z.object({
 
 export const createInwardSchema = z.object({
   date: z.string().min(1, "Date is required"),
+  // Next delivery of an earlier inward (same vendor/PO): numbered INW-…/B, /C … Set on create only.
+  parentInwardId: z.string().optional().nullable(),
   supplierId: z.string().optional().nullable(),
   purchaseOrderId: z.string().optional().nullable(),
   invoiceNumber: z.string().optional(),
@@ -51,6 +53,6 @@ export const createInwardSchema = z.object({
 export type InwardItemInput = z.infer<typeof inwardItemInputSchema>;
 export type CreateInwardInput = z.infer<typeof createInwardSchema>;
 
-// Editing a draft uses the same shape.
+// Editing uses the same shape; parentInwardId is ignored (a delivery can't change its set).
 export const updateInwardSchema = createInwardSchema;
 export type UpdateInwardInput = z.infer<typeof updateInwardSchema>;

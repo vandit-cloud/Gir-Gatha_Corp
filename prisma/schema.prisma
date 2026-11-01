@@ -356,6 +356,10 @@ model StockInward {
   id              String         @id @default(cuid())
   inwardNumber    String         @unique
   date            DateTime
+  /// Set on a follow-up delivery (INW-…/B, /C …): the first inward of the same vendor delivery set.
+  parentInwardId  String?
+  parentInward    StockInward?   @relation("InwardFollowUps", fields: [parentInwardId], references: [id], onDelete: Restrict)
+  followUps       StockInward[]  @relation("InwardFollowUps")
   supplierId      String?
   supplier        Supplier?      @relation(fields: [supplierId], references: [id])
   purchaseOrderId String?
@@ -381,6 +385,7 @@ model StockInward {
 
   @@index([status])
   @@index([date])
+  @@index([parentInwardId])
 }
 
 model StockInwardItem {

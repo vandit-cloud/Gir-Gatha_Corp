@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextDocumentNumber, releaseDocumentNumber } from "./numbering";
+import { followUpInwardNumber, nextDocumentNumber, releaseDocumentNumber } from "./numbering";
 
 /** In-memory stand-in for tx.numberSequence, enough for upsert + conditional updateMany. */
 function fakeTx() {
@@ -52,5 +52,18 @@ describe("document numbering", () => {
     await nextDocumentNumber(tx, "STOCK_INWARD");
     expect(await releaseDocumentNumber(tx, "STOCK_INWARD", `OUT-${year}-000001`)).toBe(false);
     expect(await releaseDocumentNumber(tx, "STOCK_INWARD", "garbage")).toBe(false);
+  });
+});
+
+describe("follow-up inward numbering", () => {
+  const root = "INW-2026-000045";
+  it("starts at B and continues after the highest letter", () => {
+    expect(followUpInwardNumber(root, [])).toBe(`${root}/B`);
+    expect(followUpInwardNumber(root, [`${root}/B`])).toBe(`${root}/C`);
+    expect(followUpInwardNumber(root, [`${root}/D`, `${root}/B`])).toBe(`${root}/E`);
+  });
+  it("rolls over from Z to AA and ignores other inwards' numbers", () => {
+    expect(followUpInwardNumber(root, [`${root}/Z`])).toBe(`${root}/AA`);
+    expect(followUpInwardNumber(root, ["INW-2026-000046/F"])).toBe(`${root}/B`);
   });
 });

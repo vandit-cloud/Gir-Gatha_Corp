@@ -57,3 +57,24 @@ export async function releaseDocumentNumber(tx: Tx, doc: NumberingDoc, number: s
   });
   return count > 0;
 }
+
+/**
+ * Number for the next follow-up delivery of an inward: INW-2026-000045 -> INW-2026-000045/B,
+ * then /C … /Z, /AA … The first inward is delivery "A", so follow-ups start at B.
+ * `existing` are the follow-up numbers already issued under the same first inward; the
+ * next letter comes after the highest one, so a deleted follow-up never makes a letter repeat
+ * out of order (a deleted last one is simply reused).
+ */
+export function followUpInwardNumber(rootNumber: string, existing: readonly string[]): string {
+  const toIndex = (letters: string) => [...letters].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0);
+  const toLetters = (index: number) => {
+    let out = "";
+    for (let n = index; n > 0; n = Math.floor((n - 1) / 26)) out = String.fromCharCode(65 + ((n - 1) % 26)) + out;
+    return out;
+  };
+  const prefix = `${rootNumber}/`;
+  const highest = existing
+    .filter((num) => num.startsWith(prefix) && /^[A-Z]+$/.test(num.slice(prefix.length)))
+    .reduce((max, num) => Math.max(max, toIndex(num.slice(prefix.length))), 1); // 1 = "A", the first inward
+  return `${prefix}${toLetters(highest + 1)}`;
+}

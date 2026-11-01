@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { format } from "date-fns";
 import { requirePermission, hasPermission } from "@/lib/auth/guard";
@@ -31,6 +32,7 @@ export default async function StockInwardDetailPage({
     include: {
       supplier: true,
       purchaseOrder: true,
+      parentInward: { select: { id: true, inwardNumber: true } },
       warehouse: true,
       vehicle: true,
       driver: true,
@@ -45,6 +47,14 @@ export default async function StockInwardDetailPage({
   });
 
   if (!inward) notFound();
+
+  // Every delivery in this inward's set: the first one (A) and its follow-ups (/B, /C …).
+  const rootId = inward.parentInwardId ?? inward.id;
+  const deliverySet = await prisma.stockInward.findMany({
+    where: { OR: [{ id: rootId }, { parentInwardId: rootId }] },
+    select: { id: true, inwardNumber: true, date: true, status: true, _count: { select: { items: true } } },
+    orderBy: { createdAt: "asc" },
+  });
 
   const canEdit = hasPermission(user, "STOCK_INWARD_EDIT");
   const canApprove = hasPermission(user, "STOCK_INWARD_APPROVE");
@@ -64,6 +74,7 @@ export default async function StockInwardDetailPage({
             canApprove={canApprove}
             canPrint={canPrint}
             canDelete={canDelete}
+            canAddDelivery={hasPermission(user, "STOCK_INWARD_CREATE")}
           />
         }
       />
@@ -79,6 +90,13 @@ export default async function StockInwardDetailPage({
           <Detail label="Date">{format(inward.date, "dd MMM yyyy")}</Detail>
           <Detail label="Supplier">{inward.supplier?.companyName ?? "—"}</Detail>
           <Detail label="Purchase Order">{inward.purchaseOrder?.poNumber ?? "—"}</Detail>
+          {inward.parentInward && (
+            <Detail label="Next Delivery Of">
+              <Link href={`/stock/inward/${inward.parentInward.id}`} className="hover:underline">
+                {inward.parentInward.inwardNumber}
+              </Link>
+            </Detail>
+          )}
           <Detail label="Invoice Number">{inward.invoiceNumber ?? "—"}</Detail>
           <Detail label="Warehouse">{inward.warehouse.name}</Detail>
           <Detail label="Vehicle">{inward.vehicle?.vehicleNumber ?? "—"}</Detail>
@@ -146,6 +164,48 @@ export default async function StockInwardDetailPage({
           </div>
         </CardContent>
       </Card>
+
+      {deliverySet.length > 1 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Deliveries in this Set</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto rounded-md border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Inward #</TableHead>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Items</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {deliverySet.map((d) => (
+                    <TableRow key={d.id} className={d.id === inward.id ? "bg-muted/50" : undefined}>
+                      <TableCell>
+                        {d.id === inward.id ? (
+                          <span className="font-medium">{d.inwardNumber} (this one)</span>
+                        ) : (
+                          <Link href={`/stock/inward/${d.id}`} className="font-medium hover:underline">
+                            {d.inwardNumber}
+                          </Link>
+                        )}
+                      </TableCell>
+                      <TableCell>{format(d.date, "dd MMM yyyy")}</TableCell>
+                      <TableCell>
+                        <StatusBadge status={d.status} />
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{d._count.items}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {inward.approvals.length > 0 && (
         <Card>
