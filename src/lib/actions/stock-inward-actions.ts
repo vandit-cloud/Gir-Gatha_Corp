@@ -1,12 +1,12 @@
 "use server";
 
-import { Prisma, InwardStatus, ApprovalDecision, POStatus } from "@prisma/client";
+import { Prisma, InwardStatus, ApprovalDecision, POStatus, WastageStage } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth/guard";
 import { writeAuditLog } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 import { followUpInwardNumber, nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
-import { applyStockMovement } from "@/lib/services/inventory";
+import { applyStockMovement, InsufficientStockError } from "@/lib/services/inventory";
 import { receiveLinesAgainstPurchaseOrder, reverseReceiptFromPurchaseOrder } from "@/lib/services/purchase-order";
 import { logInwardWastageChanges } from "@/lib/services/inward-wastage";
 import { notifyRoleByName } from "@/lib/services/notifications";
@@ -496,14 +496,62 @@ export async function cancelInwardAction(id: string): Promise<ActionResult> {
 }
 
 /** Statuses that never posted stock, so the inward can be removed outright. */
-const DELETABLE_INWARD_STATUSES: InwardStatus[] = [InwardStatus.DRAFT, InwardStatus.PENDING, InwardStatus.CANCELLED];
-
 /**
- * Permanently deletes a DRAFT, PENDING or CANCELLED inward. None of these were
- * ever received, so no stock movement, ledger entry or PO receipt points at
- * them. APPROVED must be cancelled first; RECEIVED needs a stock adjustment.
- * Restricted to Super Admins.
+ * Permanently deletes an inward in any status, with everything it did undone:
+ * - RECEIVED: the good stock it put into its warehouse is taken back out (an
+ *   ADJUSTMENT_NEGATIVE ledger row, so the ledger keeps the trail), its PO receipts are
+ *   given back, and its inward wastage log rows are removed. If some of that stock has
+ *   already gone out, the delete is refused rather than letting the shelf go negative.
+ * - Anything else never touched stock, so only the document itself goes.
+ * A first delivery with follow-ups (…/B) can't go while they exist. Super Admins only.
  */
+/** Takes a received inward's stock, PO receipts and wastage log back out (see deleteInwardAction). */
+async function undoInwardReceipt(
+  tx: Prisma.TransactionClient,
+  inward: {
+    id: string;
+    inwardNumber: string;
+    warehouseId: string;
+    purchaseOrderId: string | null;
+    userId: string;
+    items: { itemId: string; quantity: Prisma.Decimal; poItemId: string | null; poReceivedQty: Prisma.Decimal; item: { name: string; sku: string } }[];
+  },
+) {
+  for (const line of inward.items) {
+    if (new Prisma.Decimal(line.quantity).lte(0)) continue;
+    try {
+      await applyStockMovement(tx, {
+        itemId: line.itemId,
+        warehouseId: inward.warehouseId,
+        transactionType: "ADJUSTMENT_NEGATIVE",
+        quantity: line.quantity,
+        referenceType: "StockInward",
+        referenceId: inward.id,
+        referenceNumber: inward.inwardNumber,
+        userId: inward.userId,
+        reason: `Inward ${inward.inwardNumber} deleted`,
+      });
+    } catch (error) {
+      if (error instanceof InsufficientStockError) {
+        throw new Error(
+          `Can't delete ${inward.inwardNumber}: part of its ${line.item.name} (${line.item.sku}) has already gone out of the warehouse. ${error.message}`,
+        );
+      }
+      throw error;
+    }
+  }
+  if (inward.purchaseOrderId) {
+    await reverseReceiptFromPurchaseOrder(tx, {
+      poId: inward.purchaseOrderId,
+      receipts: inward.items
+        .filter((line) => line.poItemId && new Prisma.Decimal(line.poReceivedQty).gt(0))
+        .map((line) => ({ poItemId: line.poItemId as string, quantity: line.poReceivedQty })),
+    });
+  }
+  // Only the inward-stage log rows; an old warehouse disposal moved stock of its own and stays.
+  await tx.wastage.deleteMany({ where: { inwardId: inward.id, stage: WastageStage.INWARD } });
+}
+
 export async function deleteInwardAction(id: string): Promise<ActionResult> {
   try {
     const user = await requirePermission("STOCK_INWARD_ARCHIVE");
@@ -512,18 +560,14 @@ export async function deleteInwardAction(id: string): Promise<ActionResult> {
     const { inward, storageKeys } = await prisma.$transaction(async (tx) => {
       const inward = await tx.stockInward.findUniqueOrThrow({
         where: { id },
-        include: { attachments: { select: { id: true, storageKey: true } } },
+        include: { attachments: { select: { id: true, storageKey: true } }, items: { include: { item: true } } },
       });
-      if (!DELETABLE_INWARD_STATUSES.includes(inward.status)) {
-        throw new Error(
-          inward.status === InwardStatus.RECEIVED
-            ? "Received inwards cannot be deleted — use a stock adjustment to correct stock."
-            : "Only draft, pending or cancelled inwards can be deleted. Cancel this inward first.",
-        );
-      }
       const followUps = await tx.stockInward.count({ where: { parentInwardId: id } });
       if (followUps > 0) {
         throw new Error("This inward has later deliveries (…/B, /C) filed under it. Delete those first.");
+      }
+      if (inward.status === InwardStatus.RECEIVED) {
+        await undoInwardReceipt(tx, { ...inward, userId: user.id });
       }
       const attachmentIds = inward.attachments.map((a) => a.id);
       await tx.documentAccessLog.deleteMany({ where: { attachmentId: { in: attachmentIds } } });
@@ -532,8 +576,11 @@ export async function deleteInwardAction(id: string): Promise<ActionResult> {
       // "Pending approval" alerts would otherwise link to a page that no longer exists.
       await tx.notification.deleteMany({ where: { entityType: "StockInward", entityId: id } });
       await tx.stockInward.delete({ where: { id } }); // line items cascade
-      // Deleting the newest inward gives its number back, so numbering stays gap-free.
-      await releaseDocumentNumber(tx, "STOCK_INWARD", inward.inwardNumber);
+      // Deleting the newest inward gives its number back, so numbering stays gap-free. Not for a
+      // received one: its number stays on its ledger rows, so reusing it would mix two deliveries.
+      if (inward.status !== InwardStatus.RECEIVED) {
+        await releaseDocumentNumber(tx, "STOCK_INWARD", inward.inwardNumber);
+      }
       return { inward, storageKeys: inward.attachments.map((a) => a.storageKey) };
     });
 
@@ -551,6 +598,8 @@ export async function deleteInwardAction(id: string): Promise<ActionResult> {
     });
     revalidatePath("/stock/inward");
     revalidatePath("/dashboard");
+    revalidatePath("/wastage");
+    revalidatePath("/inventory-ledger");
     return { ok: true, data: undefined };
   } catch (error) {
     return actionError(error);
