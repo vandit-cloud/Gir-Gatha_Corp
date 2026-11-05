@@ -23,7 +23,7 @@ type Item = { id: string; name: string; sku: string; itemCode: string };
 const ymd = (d: Date) => format(d, "yyyy-MM-dd");
 
 /** Quick periods; weeks run Monday–Sunday. The dates can still be changed by hand afterwards. */
-function presets(today = new Date()) {
+export function presets(today = new Date()) {
   const week = { weekStartsOn: 1 as const };
   const lastWeek = subWeeks(today, 1);
   const lastMonth = subMonths(today, 1);
