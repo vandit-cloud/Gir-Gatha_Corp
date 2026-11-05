@@ -9,6 +9,7 @@ import { followUpInwardNumber, nextDocumentNumber, releaseDocumentNumber } from 
 import { applyStockMovement, InsufficientStockError } from "@/lib/services/inventory";
 import { receiveLinesAgainstPurchaseOrder, reverseReceiptFromPurchaseOrder } from "@/lib/services/purchase-order";
 import { logInwardWastageChanges } from "@/lib/services/inward-wastage";
+import { goodQtyChanges } from "@/lib/services/inward-stock-sync";
 import { notifyRoleByName } from "@/lib/services/notifications";
 import { validateUpload, uploadObject, getSignedDownloadUrl, deleteObject } from "@/lib/storage";
 import type { ActionResult } from "@/lib/validators/common";
@@ -159,10 +160,13 @@ export async function createInwardAction(input: unknown): Promise<ActionResult<{
 export async function updateInwardAction(
   id: string,
   input: unknown,
+  /** Received inward only: also move warehouse stock by what this edit changed (see inward-stock-sync). */
+  options: { syncStock?: boolean } = {},
 ): Promise<ActionResult<{ id: string }>> {
   try {
     const user = await requirePermission("STOCK_INWARD_EDIT");
     const data = updateInwardSchema.parse(input);
+    const syncStock = options.syncStock === true;
 
     await prisma.$transaction(async (tx) => {
       const existing = await tx.stockInward.findUniqueOrThrow({ where: { id }, include: { items: true } });
@@ -238,7 +242,36 @@ export async function updateInwardAction(
         },
       });
 
-      // No stock movement here: warehouse corrections go through a stock adjustment or transfer.
+      // Warehouse stock moves only when the user left "Update warehouse stock" ticked, and only by
+      // what this edit changed; otherwise corrections go through a stock adjustment or transfer.
+      if (received && syncStock) {
+        for (const { itemId, change, wastageUp } of goodQtyChanges(existing.items, data.items)) {
+          try {
+            await applyStockMovement(tx, {
+              itemId,
+              warehouseId: existing.warehouseId,
+              transactionType: change > 0 ? "INWARD" : "ADJUSTMENT_NEGATIVE",
+              quantity: Math.abs(change),
+              referenceType: "StockInward",
+              referenceId: id,
+              referenceNumber: existing.inwardNumber,
+              userId: user.id,
+              // "Wastage ..." removals are listed on the Damaged Stock report.
+              reason:
+                change < 0 && wastageUp
+                  ? `Wastage on ${existing.inwardNumber} removed from warehouse`
+                  : `Edit of ${existing.inwardNumber}`,
+            });
+          } catch (error) {
+            if (error instanceof InsufficientStockError) {
+              throw new Error(
+                `${error.message} Part of this delivery has already gone out of the warehouse. Untick "Update warehouse stock" to save the vendor's side only, then correct the warehouse with a Stock Adjustment if needed.`,
+              );
+            }
+            throw error;
+          }
+        }
+      }
       if (received) {
         await logInwardWastageChanges(tx, {
           inward: { id, warehouseId: data.warehouseId, supplierId: data.supplierId || null },

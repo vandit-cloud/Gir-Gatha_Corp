@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, useFieldArray, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/table";
 import { Field, FieldLabel, FieldError, FieldDescription } from "@/components/ui/field";
 import { ItemCombobox } from "@/components/shared/item-combobox";
+import { Checkbox } from "@/components/ui/checkbox";
+import { goodQtyChanges } from "@/lib/services/inward-stock-sync";
 import {
   createInwardSchema,
   type CreateInwardInput,
@@ -261,10 +263,18 @@ export function InwardForm({
     setValue(`items.${index}.quantity`, adjusted, { shouldValidate: true });
   }
 
+  // Received inward: by default the warehouse follows what this edit changes (wastage 0 -> 110
+  // takes 110 out). Unticking saves the vendor's side only.
+  const [syncStock, setSyncStock] = useState(true);
+  const [savedLines] = useState(() => defaultValues?.items ?? []);
+  const stockChanges = received ? goodQtyChanges(savedLines, (watchedItems ?? []) as typeof savedLines) : [];
+  const itemName = (itemId: string) => items.find((i) => i.id === itemId);
+  const warehouseName = warehouses.find((w) => w.id === defaultValues?.warehouseId)?.name ?? "the warehouse";
+
   async function onSubmit(data: CreateInwardInput) {
     const result =
       mode === "edit" && inwardId
-        ? await updateInwardAction(inwardId, data)
+        ? await updateInwardAction(inwardId, data, { syncStock: received && syncStock })
         : await createInwardAction(data);
     if (result.ok) {
       toast.success(mode === "edit" ? "Inward updated." : "Inward saved as draft.");
@@ -507,8 +517,8 @@ export function InwardForm({
         <CardContent>
           {received && (
             <p className="mb-3 text-sm text-muted-foreground">
-              This inward is received, so changes here only correct the vendor&apos;s delivery and never warehouse
-              stock. Use a Stock Adjustment or Stock Transfer to correct the warehouse.
+              This inward is received. Changes here correct the vendor&apos;s delivery; the warehouse and items stay
+              locked. Wastage or quantity changes can also update warehouse stock (below).
             </p>
           )}
           {errors.items?.message && (
@@ -601,6 +611,36 @@ export function InwardForm({
               </TableBody>
             </Table>
           </div>
+
+          {stockChanges.length > 0 && (
+            <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/40">
+              <label className="flex cursor-pointer items-start gap-2 font-medium">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={syncStock}
+                  onCheckedChange={(checked) => setSyncStock(checked === true)}
+                />
+                Update warehouse stock in {warehouseName}
+              </label>
+              <ul className="mt-2 ml-6 space-y-0.5 tabular-nums">
+                {stockChanges.map((c) => {
+                  const item = itemName(c.itemId);
+                  const amount = `${Math.abs(c.change).toLocaleString()} ${item?.unit ?? ""}`.trim();
+                  return (
+                    <li key={c.itemId} className={syncStock ? undefined : "text-muted-foreground line-through"}>
+                      {item?.name ?? "Item"}: {c.change < 0 ? `remove ${amount}` : `add ${amount}`}
+                      {c.change < 0 && c.wastageUp ? " (wastage)" : ""}
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-2 ml-6 text-xs text-muted-foreground">
+                {syncStock
+                  ? "Saved changes will move warehouse stock by the amounts above. Untick if this stock has already gone out or was corrected with a Stock Adjustment."
+                  : "Only the vendor's delivery will change; warehouse stock stays as it is."}
+              </p>
+            </div>
+          )}
         </CardContent>
       </Card>
 

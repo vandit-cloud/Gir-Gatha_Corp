@@ -71,7 +71,7 @@ export default async function EditStockInwardPage({
     <div className="space-y-6">
       <PageHeader title={`Edit ${inward.inwardNumber}`} description={
           received
-            ? "Update this received inward. Stock and PO received quantities are corrected by the difference."
+            ? "Update this received inward. PO received quantities follow your changes; warehouse stock does too while \"Update warehouse stock\" is ticked."
             : inward.status === InwardStatus.APPROVED
               ? "Update this approved inward. It stays approved and can still be marked received."
               : "Update this draft inward."
