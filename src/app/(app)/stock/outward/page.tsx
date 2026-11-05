@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { FileSpreadsheet, Plus } from "lucide-react";
 import { OutwardStatus, type Prisma } from "@prisma/client";
 import { requirePermission, hasPermission } from "@/lib/auth/guard";
 import { prisma } from "@/lib/prisma";
@@ -89,13 +89,20 @@ export default async function StockOutwardListPage({
         title="Stock Outward"
         description="Issue stock to departments, projects and external destinations."
         actions={
-          hasPermission(user, "STOCK_OUTWARD_CREATE") ? (
-            <Button asChild>
-              <Link href="/stock/outward/new">
-                <Plus className="mr-2 h-4 w-4" /> New Outward
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild>
+              <Link href="/stock/outward/summary">
+                <FileSpreadsheet className="mr-2 h-4 w-4" /> Outward Summary
               </Link>
             </Button>
-          ) : undefined
+            {hasPermission(user, "STOCK_OUTWARD_CREATE") && (
+              <Button asChild>
+                <Link href="/stock/outward/new">
+                  <Plus className="mr-2 h-4 w-4" /> New Outward
+                </Link>
+              </Button>
+            )}
+          </div>
         }
       />
       <div className="flex flex-wrap items-center gap-3">
