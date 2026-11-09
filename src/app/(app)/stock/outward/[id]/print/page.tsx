@@ -9,6 +9,7 @@ import {
   COMPANY_ADDRESS,
   COMPANY_GSTIN,
   COMPANY_NAME,
+  COMPANY_STAMP_PATH,
 } from "@/lib/brand";
 
 export const metadata = { title: "Print Delivery Challan" };
@@ -190,8 +191,19 @@ export default async function PrintStockOutwardPage({
           </tbody>
         </table>
         <div className="flex items-end justify-center border-x border-neutral-800 pb-1.5">Sign / Stamp</div>
-        <div className="flex flex-col justify-between px-3 py-1.5 text-center">
+        <div className="flex flex-col px-3 py-1.5 text-center">
           <p>For {COMPANY_NAME}</p>
+          {/* The seal fills whatever space is left between the two lines. It is absolutely positioned so it
+              never makes the box taller: the box height comes from the acknowledgment rows, and the stamp
+              scales down (object-contain keeps it round) on any page size or layout. */}
+          <div className="relative min-h-0 flex-1">
+            {/* eslint-disable-next-line @next/next/no-img-element -- plain img prints reliably; no optimisation needed */}
+            <img
+              src={COMPANY_STAMP_PATH}
+              alt={`${COMPANY_NAME} stamp`}
+              className="absolute inset-0.5 m-auto h-[calc(100%-4px)] w-[calc(100%-4px)] object-contain"
+            />
+          </div>
           <p>Authorised Signatory</p>
         </div>
       </div>

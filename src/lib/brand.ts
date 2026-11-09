@@ -26,4 +26,6 @@ export const BRAND_GOLD = "#A9824C";
 
 /** Labels on the stock outward delivery challan's receiving section (blank boxes filled in by hand at the customer's gate). */
 export const CHALLAN_ACKNOWLEDGMENT_TITLE = "Fruit Room Acknowledgment";
-export const CHALLAN_STAMP_BOXES = ["JMD Security Stamp", "Vantara Security Stamp"];
+// Company seal pre-printed in the "For <company> / Authorised Signatory" box of the delivery challan.
+export const COMPANY_STAMP_PATH = "/brand/company-stamp.png";
+export const CHALLAN_STAMP_BOXES =["JMD Security Stamp", "Vantara Security Stamp"];
