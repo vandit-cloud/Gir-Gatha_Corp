@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { format } from "date-fns";
+import { formatDateTimeIST } from "@/lib/format-datetime";
 import { requirePermission } from "@/lib/auth/guard";
 import { prisma } from "@/lib/prisma";
 import { PrintButton } from "@/components/shared/print-button";
@@ -30,11 +31,13 @@ export default async function PrintStockOutwardPage({
     include: {
       vehicle: true,
       driver: true,
+      cancelledBy: true,
       items: { include: { item: true }, orderBy: { id: "asc" } },
     },
   });
   if (!outward) notFound();
 
+  const cancelled = outward.status === "CANCELLED";
   const totalQty = outward.items.reduce((sum, i) => sum + Number(i.requestedQty), 0);
   const qty = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 
@@ -56,7 +59,7 @@ export default async function PrintStockOutwardPage({
   ];
 
   return (
-    <div className="print-sheet mx-auto max-w-4xl space-y-4 bg-background p-6 text-[13px] text-black print:p-[10mm] print:[box-decoration-break:clone]">
+    <div className="print-sheet relative mx-auto max-w-4xl space-y-4 bg-background p-6 text-[13px] text-black print:p-[10mm] print:[box-decoration-break:clone]">
       <style>{`
         @media print {
           /* Zero page margin leaves the browser no room to print its date/title/URL header and footer. */
@@ -71,6 +74,18 @@ export default async function PrintStockOutwardPage({
         <PrintButton />
       </div>
 
+      {cancelled && (
+        // Large diagonal stamp across the sheet, so a cancelled challan can't pass for a valid one.
+        <div aria-hidden className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden">
+          <span
+            className="-rotate-[30deg] rounded-lg border-[6px] border-red-600 px-8 py-2 text-[96px] font-extrabold uppercase leading-none tracking-widest text-red-600 opacity-35"
+            style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
+          >
+            Cancelled
+          </span>
+        </div>
+      )}
+
       <div className="text-center">
         <p className="text-right text-[10px] font-semibold uppercase tracking-wider">Original Copy</p>
         <p className="text-3xl font-extrabold uppercase tracking-wide">{COMPANY_NAME}</p>
@@ -81,6 +96,19 @@ export default async function PrintStockOutwardPage({
       <div className={`${cell} py-2 text-center font-serif text-base font-bold uppercase tracking-wide`}>
         Delivery Challan
       </div>
+
+      {cancelled && (
+        <div
+          className="border-2 border-red-600 px-3 py-1.5 text-center text-xs font-semibold text-red-700"
+          style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
+        >
+          CANCELLED
+          {outward.cancelledAt && <> on {formatDateTimeIST(outward.cancelledAt)}</>}
+          {outward.cancelledBy && <> by {outward.cancelledBy.name}</>}
+          {outward.cancelReason && <> · Reason: {outward.cancelReason}</>}
+          <span className="font-normal"> · This challan is not valid.</span>
+        </div>
+      )}
 
       <div className="grid grid-cols-[1fr_auto] items-start gap-8">
         <div className={cell}>

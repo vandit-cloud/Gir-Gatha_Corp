@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import { nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
 import { applyStockMovement } from "@/lib/services/inventory";
 import { assertOutwardQtyAvailable } from "@/lib/services/stock-reservation";
-import { repostDocumentStock } from "@/lib/services/document-stock";
+import { repostDocumentStock, EDIT_REVERSAL_TYPE } from "@/lib/services/document-stock";
 import { assertSeparateApprover } from "@/lib/services/approval-policy";
 import { notifyRoleByName } from "@/lib/services/notifications";
 import { validateUpload, uploadObject, getSignedDownloadUrl, deleteObject } from "@/lib/storage";
@@ -437,16 +437,52 @@ export async function issueOutwardAction(id: string): Promise<ActionResult> {
   }
 }
 
-export async function cancelOutwardAction(id: string): Promise<ActionResult> {
+/**
+ * Cancels an outward but keeps the entry (status CANCELLED, with when / who / optional reason).
+ * Draft, pending and approved outwards never moved stock, so only the status changes.
+ * An ISSUED outward (Super Admin only) also has its stock put back: one ADJUSTMENT_POSITIVE
+ * row per line, referenced to this outward, so outward totals in reports drop it too
+ * (see outwardSign) and the ledger keeps both the original issue and the return.
+ */
+export async function cancelOutwardAction(id: string, reason?: string): Promise<ActionResult> {
   try {
     const user = await requirePermission("STOCK_OUTWARD_EDIT");
+    const cancelReason = reason?.trim().slice(0, 500) || null;
 
-    await prisma.$transaction(async (tx) => {
-      const outward = await tx.stockOutward.findUniqueOrThrow({ where: { id } });
-      if (TERMINAL_STATUSES.includes(outward.status)) {
+    const outward = await prisma.$transaction(async (tx) => {
+      const outward = await tx.stockOutward.findUniqueOrThrow({ where: { id }, include: { items: true } });
+      if (outward.status === OutwardStatus.CANCELLED || outward.status === OutwardStatus.REJECTED) {
         throw new Error(`This outward request is already ${outward.status.toLowerCase()} and cannot be cancelled.`);
       }
-      await tx.stockOutward.update({ where: { id }, data: { status: OutwardStatus.CANCELLED } });
+      const wasIssued = outward.status === OutwardStatus.ISSUED;
+      if (wasIssued) {
+        if (user.roleName !== "Super Admin") throw new Error("Only administrators can cancel an issued outward.");
+        for (const line of outward.items) {
+          if (new Prisma.Decimal(line.requestedQty).lte(0)) continue;
+          await applyStockMovement(tx, {
+            itemId: line.itemId,
+            warehouseId: outward.warehouseId,
+            transactionType: EDIT_REVERSAL_TYPE.StockOutward,
+            quantity: line.requestedQty,
+            referenceType: "StockOutward",
+            referenceId: outward.id,
+            referenceNumber: outward.outwardNumber,
+            userId: user.id,
+            reason: `Cancellation of ${outward.outwardNumber}`,
+          });
+        }
+      }
+      await tx.stockOutward.update({
+        where: { id },
+        data: {
+          status: OutwardStatus.CANCELLED,
+          cancelledAt: new Date(),
+          cancelledById: user.id,
+          cancelReason,
+          cancelReturnedStock: wasIssued,
+        },
+      });
+      return { ...outward, wasIssued };
     });
 
     await writeAuditLog({
@@ -454,10 +490,12 @@ export async function cancelOutwardAction(id: string): Promise<ActionResult> {
       action: "EDIT",
       entityType: "StockOutward",
       entityId: id,
-      newValues: { status: "CANCELLED" },
+      oldValues: { status: outward.status },
+      newValues: { status: "CANCELLED", reason: cancelReason, stockReturned: outward.wasIssued },
     });
     revalidatePath(`/stock/outward/${id}`);
     revalidatePath("/stock/outward");
+    revalidatePath("/dashboard");
     return { ok: true, data: undefined };
   } catch (error) {
     return actionError(error);
@@ -492,6 +530,10 @@ export async function deleteOutwardAction(id: string): Promise<ActionResult> {
             ? "Issued outwards cannot be deleted — use a stock adjustment to correct stock."
             : "Approved outwards must be cancelled before they can be deleted.",
         );
+      }
+      if (outward.cancelReturnedStock) {
+        // Its issue and return are both in the stock ledger; the entry stays as their record.
+        throw new Error("This outward was issued before it was cancelled, so it is kept as a record and cannot be deleted.");
       }
       const attachmentIds = outward.attachments.map((a) => a.id);
       await tx.documentAccessLog.deleteMany({ where: { attachmentId: { in: attachmentIds } } });

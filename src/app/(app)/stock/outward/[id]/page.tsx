@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { format } from "date-fns";
+import { formatDateTimeIST } from "@/lib/format-datetime";
 import { requirePermission, hasPermission } from "@/lib/auth/guard";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/shared/page-header";
@@ -34,6 +35,7 @@ export default async function StockOutwardDetailPage({
       driver: true,
       requestedBy: true,
       approvedBy: true,
+      cancelledBy: true,
       items: { include: { item: true }, orderBy: { id: "asc" } },
       attachments: { include: { uploadedBy: true }, orderBy: { uploadedAt: "desc" } },
       approvals: {
@@ -49,12 +51,13 @@ export default async function StockOutwardDetailPage({
   const canApprove = hasPermission(user, "STOCK_OUTWARD_APPROVE");
   const canPrint = hasPermission(user, "STOCK_OUTWARD_PRINT");
   const canDelete = user.roleName === "Super Admin" && hasPermission(user, "STOCK_OUTWARD_ARCHIVE");
+  const canCancelIssued = user.roleName === "Super Admin" && canEdit;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={outward.outwardNumber}
-        description={`Stock Outward · Created ${format(outward.createdAt, "dd MMM yyyy HH:mm")}`}
+        description={`Stock Outward · Created ${formatDateTimeIST(outward.createdAt)}`}
         actions={
           <OutwardStatusActions
             outwardId={outward.id}
@@ -63,9 +66,27 @@ export default async function StockOutwardDetailPage({
             canApprove={canApprove}
             canPrint={canPrint}
             canDelete={canDelete}
+            canCancelIssued={canCancelIssued}
+            stockReturned={outward.cancelReturnedStock}
           />
         }
       />
+
+      {outward.status === "CANCELLED" && (
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
+          <p className="font-semibold text-destructive">
+            CANCELLED
+            {outward.cancelledAt && <> on {formatDateTimeIST(outward.cancelledAt)}</>}
+            {outward.cancelledBy && <> by {outward.cancelledBy.name}</>}
+          </p>
+          {outward.cancelReason && <p className="mt-1">Reason: {outward.cancelReason}</p>}
+          {outward.cancelReturnedStock && (
+            <p className="mt-1 text-muted-foreground">
+              This outward had been issued. Its stock was put back into {outward.warehouse.name} when it was cancelled.
+            </p>
+          )}
+        </div>
+      )}
 
       <Card>
         <CardHeader>

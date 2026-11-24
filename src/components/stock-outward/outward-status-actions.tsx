@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { RejectDialog } from "@/components/shared/reject-dialog";
-import { Pencil, Printer, Trash2 } from "lucide-react";
+import { Ban, Pencil, Printer, Trash2 } from "lucide-react";
 import {
   submitOutwardForApprovalAction,
   approveOutwardAction,
@@ -30,6 +30,8 @@ export function OutwardStatusActions({
   canApprove,
   canPrint,
   canDelete,
+  canCancelIssued,
+  stockReturned = false,
 }: {
   outwardId: string;
   status: OutwardStatusValue;
@@ -38,6 +40,10 @@ export function OutwardStatusActions({
   canPrint: boolean;
   /** Super Admin only — permanently delete an outward that never issued stock. */
   canDelete: boolean;
+  /** Super Admin only — cancel an ISSUED outward and put its stock back. */
+  canCancelIssued: boolean;
+  /** Cancelled after issue: kept as a record, so no Delete. */
+  stockReturned?: boolean;
 }) {
   const router = useRouter();
   const refresh = () => router.refresh();
@@ -117,7 +123,7 @@ export function OutwardStatusActions({
         </Button>
       )}
 
-      {status !== "APPROVED" && status !== "ISSUED" && canDelete && (
+      {status !== "APPROVED" && status !== "ISSUED" && !stockReturned && canDelete && (
         <ConfirmDialog
           trigger={
             <Button variant="outline" className="text-destructive hover:text-destructive">
@@ -133,18 +139,25 @@ export function OutwardStatusActions({
         />
       )}
 
-      {!isTerminal && canEdit && (
-        <ConfirmDialog
+      {/* Issued outwards can be cancelled too (stock goes back), but only by a Super Admin. */}
+      {(status === "ISSUED" ? canCancelIssued : !isTerminal && canEdit) && (
+        <RejectDialog
           trigger={
             <Button variant="outline" className="text-destructive hover:text-destructive">
-              Cancel
+              <Ban className="mr-2 h-4 w-4" /> Cancel Outward
             </Button>
           }
-          title="Cancel this outward request?"
-          description="This request will be marked as cancelled and can no longer be processed."
-          confirmLabel="Cancel Request"
-          destructive
-          onConfirm={() => cancelOutwardAction(outwardId)}
+          title="Cancel this outward?"
+          description={
+            status === "ISSUED"
+              ? "The entry stays, marked CANCELLED on the page and the print. Every item's quantity goes back into the warehouse today, and it drops out of the Outward Summary."
+              : "The entry stays, marked CANCELLED on the page and the print. No stock has moved yet, so nothing else changes."
+          }
+          reasonRequired={false}
+          reasonPlaceholder="e.g. Order called off by the hotel"
+          confirmLabel="Cancel Outward"
+          successMessage="Outward cancelled."
+          onConfirm={(reason) => cancelOutwardAction(outwardId, reason)}
           onSuccess={refresh}
         />
       )}

@@ -37,6 +37,7 @@ model User {
   createdInwards      StockInward[]           @relation("InwardReceivedBy")
   requestedOutwards   StockOutward[]          @relation("OutwardRequestedBy")
   approvedOutwards    StockOutward[]          @relation("OutwardApprovedBy")
+  cancelledOutwards   StockOutward[]          @relation("OutwardCancelledBy")
   requestedTransfers  StockTransfer[]         @relation("TransferRequestedBy")
   approvedTransfers   StockTransfer[]         @relation("TransferApprovedBy")
   createdAdjustments  StockAdjustment[]       @relation("AdjustmentCreatedBy")
@@ -459,6 +460,13 @@ model StockOutward {
   purpose         String?
   remarks         String?
   status          OutwardStatus @default(DRAFT)
+  /// When / by whom / why the outward was cancelled (null unless CANCELLED).
+  cancelledAt     DateTime?
+  cancelledById   String?
+  cancelledBy     User?         @relation("OutwardCancelledBy", fields: [cancelledById], references: [id])
+  cancelReason    String?
+  /// True when the outward was ISSUED at cancellation, so its stock was put back.
+  cancelReturnedStock Boolean   @default(false)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 

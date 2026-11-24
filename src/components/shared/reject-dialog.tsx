@@ -27,6 +27,8 @@ export function RejectDialog({
   confirmLabel = "Reject",
   successMessage = "Rejected.",
   reasonPlaceholder = "Explain why this is being rejected...",
+  reasonRequired = true,
+  children,
 }: {
   trigger: ReactNode;
   title: string;
@@ -37,13 +39,17 @@ export function RejectDialog({
   confirmLabel?: string;
   successMessage?: string;
   reasonPlaceholder?: string;
+  /** false = the reason box may be left empty (sends ""). */
+  reasonRequired?: boolean;
+  /** Extra content shown above the reason box (e.g. what will happen to stock). */
+  children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [comment, setComment] = useState("");
   const [isPending, startTransition] = useTransition();
 
   function handleConfirm() {
-    if (!comment.trim()) {
+    if (reasonRequired && !comment.trim()) {
       toast.error("A reason is required.");
       return;
     }
@@ -68,8 +74,9 @@ export function RejectDialog({
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
+        {children}
         <div className="space-y-2">
-          <Label htmlFor="reject-comment">Reason *</Label>
+          <Label htmlFor="reject-comment">{reasonRequired ? "Reason *" : "Reason (optional)"}</Label>
           <Textarea
             id="reject-comment"
             value={comment}
@@ -80,7 +87,7 @@ export function RejectDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)} disabled={isPending}>
-            Cancel
+            {reasonRequired ? "Cancel" : "Back"}
           </Button>
           <Button
             className="bg-destructive text-white hover:bg-destructive/90"
