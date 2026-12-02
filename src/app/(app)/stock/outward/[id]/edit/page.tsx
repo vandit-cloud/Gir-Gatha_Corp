@@ -12,7 +12,7 @@ export default async function EditStockOutwardPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requirePermission("STOCK_OUTWARD_EDIT");
+  const user = await requirePermission("STOCK_OUTWARD_EDIT");
   const { id } = await params;
 
   const outward = await prisma.stockOutward.findUnique({
@@ -86,6 +86,7 @@ export default async function EditStockOutwardPage({
         vehicles={vehicles.map((v) => ({ id: v.id, vehicleNumber: v.vehicleNumber }))}
         drivers={drivers.map((d) => ({ id: d.id, fullName: d.fullName }))}
         savedAddresses={savedAddresses}
+        canRemoveAddresses={user.roleName === "Super Admin"}
         defaultValues={{
           date: outward.date.toISOString().slice(0, 10),
           department: outward.department ?? "",

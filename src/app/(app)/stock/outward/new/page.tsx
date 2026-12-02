@@ -6,7 +6,7 @@ import { OutwardForm } from "@/components/stock-outward/outward-form";
 export const metadata = { title: "New Stock Outward" };
 
 export default async function NewStockOutwardPage() {
-  await requirePermission("STOCK_OUTWARD_CREATE");
+  const user = await requirePermission("STOCK_OUTWARD_CREATE");
 
   const [warehouses, items, vehicles, drivers, savedAddresses] = await Promise.all([
     prisma.warehouse.findMany({ where: { status: "ACTIVE" }, orderBy: { name: "asc" } }),
@@ -44,6 +44,7 @@ export default async function NewStockOutwardPage() {
         vehicles={vehicles.map((v) => ({ id: v.id, vehicleNumber: v.vehicleNumber }))}
         drivers={drivers.map((d) => ({ id: d.id, fullName: d.fullName }))}
         savedAddresses={savedAddresses}
+        canRemoveAddresses={user.roleName === "Super Admin"}
       />
     </div>
   );

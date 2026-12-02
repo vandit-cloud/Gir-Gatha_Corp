@@ -91,6 +91,30 @@ export async function saveDeliveryAddressAction(
   }
 }
 
+/**
+ * Removes one address from the shared saved list (Super Admins only). Outwards keep their
+ * own copy of the address text, so past challans and reports are unaffected.
+ */
+export async function deleteSavedAddressAction(id: string): Promise<ActionResult<{ id: string }>> {
+  try {
+    const user = await requirePermission("STOCK_OUTWARD_CREATE");
+    if (user.roleName !== "Super Admin") throw new Error("Only administrators can remove saved addresses.");
+    const existing = await prisma.deliveryAddress.findUnique({ where: { id } });
+    if (!existing) throw new Error("This address was already removed.");
+    await prisma.deliveryAddress.delete({ where: { id } });
+    await writeAuditLog({
+      userId: user.id,
+      action: "ARCHIVE",
+      entityType: "DeliveryAddress",
+      entityId: id,
+      oldValues: { address: existing.address },
+    });
+    return { ok: true, data: { id } };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
 export async function createOutwardAction(input: unknown): Promise<ActionResult<{ id: string }>> {
   try {
     const user = await requirePermission("STOCK_OUTWARD_CREATE");

@@ -7,7 +7,17 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { BookmarkPlus, Plus, Trash2 } from "lucide-react";
+import { BookmarkPlus, Plus, Trash2, X } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,6 +47,7 @@ import {
   createOutwardAction,
   updateOutwardAction,
   saveDeliveryAddressAction,
+  deleteSavedAddressAction,
 } from "@/lib/actions/stock-outward-actions";
 
 type WarehouseOption = { id: string; name: string };
@@ -80,6 +91,7 @@ export function OutwardForm({
   vehicles,
   drivers,
   savedAddresses,
+  canRemoveAddresses = false,
   mode = "create",
   outwardId,
   defaultValues,
@@ -89,6 +101,8 @@ export function OutwardForm({
   vehicles: VehicleOption[];
   drivers: DriverOption[];
   savedAddresses: AddressOption[];
+  /** Super Admins get a × beside each saved address to remove it from the list. */
+  canRemoveAddresses?: boolean;
   mode?: "create" | "edit";
   outwardId?: string;
   defaultValues?: CreateOutwardInput;
@@ -144,6 +158,26 @@ export function OutwardForm({
   const watchedAddresses: Record<AddressFieldName, string | undefined> = { billingAddress, deliveryAddress };
   const [addresses, setAddresses] = useState(savedAddresses);
   const [savingAddress, startSavingAddress] = useTransition();
+  // Which address dropdown is open; controlled so the × can close it before the confirm box opens.
+  const [openAddressSelect, setOpenAddressSelect] = useState<AddressFieldName | null>(null);
+  const [addressToRemove, setAddressToRemove] = useState<AddressOption | null>(null);
+  const [removingAddress, startRemovingAddress] = useTransition();
+
+  function confirmRemoveAddress() {
+    const target = addressToRemove;
+    if (!target) return;
+    startRemovingAddress(async () => {
+      const result = await deleteSavedAddressAction(target.id);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      // The text already typed in the boxes stays; only the saved-list entry goes.
+      setAddresses((prev) => prev.filter((a) => a.id !== target.id));
+      setAddressToRemove(null);
+      toast.success("Address removed from the saved list.");
+    });
+  }
 
   function saveAddress(field: AddressFieldName, address: string) {
     startSavingAddress(async () => {
@@ -173,6 +207,8 @@ export function OutwardForm({
         <Select
           // Reset to the placeholder after each pick so the same address can be chosen again.
           value=""
+          open={openAddressSelect === field}
+          onOpenChange={(open) => setOpenAddressSelect(open ? field : null)}
           onValueChange={(id) => {
             const picked = addresses.find((a) => a.id === id);
             if (picked) setValue(field, picked.address, { shouldDirty: true });
@@ -183,9 +219,28 @@ export function OutwardForm({
           </SelectTrigger>
           <SelectContent>
             {addresses.map((a) => (
-              <SelectItem key={a.id} value={a.id}>
-                <span className="truncate">{a.address.replace(/\s*\n\s*/g, ", ")}</span>
-              </SelectItem>
+              // The × sits beside the option, not inside it, so clicking it never picks the address.
+              <div key={a.id} className="flex items-center gap-1">
+                <SelectItem value={a.id} className="min-w-0 flex-1">
+                  <span className="truncate">{a.address.replace(/\s*\n\s*/g, ", ")}</span>
+                </SelectItem>
+                {canRemoveAddresses && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                    aria-label="Remove this saved address"
+                    title="Remove from saved list"
+                    onClick={() => {
+                      setOpenAddressSelect(null);
+                      setAddressToRemove(a);
+                    }}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
             ))}
           </SelectContent>
         </Select>
@@ -549,6 +604,43 @@ export function OutwardForm({
           {isSubmitting ? "Saving..." : mode === "edit" ? "Save Changes" : "Save as Draft"}
         </Button>
       </div>
+
+      <AlertDialog
+        open={addressToRemove !== null}
+        onOpenChange={(open) => {
+          if (!open && !removingAddress) setAddressToRemove(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this saved address?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2">
+                <p className="whitespace-pre-line rounded-md border bg-muted/50 p-2 text-foreground">
+                  {addressToRemove?.address}
+                </p>
+                <p>
+                  It disappears from both the Billing and Delivery address lists. Outwards that already use it
+                  keep it unchanged.
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removingAddress}>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                confirmRemoveAddress();
+              }}
+              disabled={removingAddress}
+              className="bg-destructive text-white hover:bg-destructive/90"
+            >
+              {removingAddress ? "Removing..." : "Remove"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </form>
   );
 }
