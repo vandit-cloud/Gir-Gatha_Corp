@@ -125,6 +125,30 @@ export async function getBillingAddressOptions(): Promise<{ value: string; label
 }
 
 /**
+ * Issued outwards dated from..to (inclusive) for the chosen billing addresses (empty = all).
+ * Shared by Outward Summary and Delivery Register. Outward dates are stored as UTC midnight
+ * of the chosen day, so the period is matched in UTC to land on exactly those days.
+ */
+export function issuedOutwardsWhere(from: string, to: Date, billing: readonly string[]): Prisma.StockOutwardWhereInput {
+  const addresses = billing.filter((b) => b !== NO_BILLING);
+  return {
+    status: OutwardStatus.ISSUED,
+    date: {
+      gte: new Date(`${from}T00:00:00.000Z`),
+      lt: new Date(`${format(addDays(to, 1), "yyyy-MM-dd")}T00:00:00.000Z`),
+    },
+    ...(billing.length
+      ? {
+          OR: [
+            ...(addresses.length ? [{ billingAddress: { in: addresses } }] : []),
+            ...(billing.includes(NO_BILLING) ? [{ billingAddress: null }, { billingAddress: "" }] : []),
+          ],
+        }
+      : {}),
+  };
+}
+
+/**
  * Loads the summary, or returns a user-facing error. Outward dates are stored as UTC midnight
  * of the chosen day, so the period is matched in UTC to land on exactly those days.
  */
@@ -135,27 +159,9 @@ export async function getOutwardSummary(
   if (!range.ok) return range;
 
   const billing = [...new Set(filters.billing ?? [])];
-  const addresses = billing.filter((b) => b !== NO_BILLING);
-  const billingWhere: Prisma.StockOutwardWhereInput = billing.length
-    ? {
-        OR: [
-          ...(addresses.length ? [{ billingAddress: { in: addresses } }] : []),
-          ...(billing.includes(NO_BILLING) ? [{ billingAddress: null }, { billingAddress: "" }] : []),
-        ],
-      }
-    : {};
 
   const rows = await prisma.stockOutwardItem.findMany({
-    where: {
-      outward: {
-        status: OutwardStatus.ISSUED,
-        date: {
-          gte: new Date(`${filters.from}T00:00:00.000Z`),
-          lt: new Date(`${format(addDays(range.to, 1), "yyyy-MM-dd")}T00:00:00.000Z`),
-        },
-        ...billingWhere,
-      },
-    },
+    where: { outward: issuedOutwardsWhere(filters.from as string, range.to, billing) },
     include: {
       item: { select: { name: true, itemCode: true } },
       outward: {

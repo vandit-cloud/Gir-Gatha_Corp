@@ -157,6 +157,19 @@ export default async function ReportsPage({
             </Card>
           </Link>
         )}
+        {hasPermission(user, "STOCK_OUTWARD_VIEW") && (
+          <Link href="/stock/outward/delivery-register">
+            <Card className="h-full transition-shadow hover:shadow-md">
+              <CardHeader>
+                <CardTitle className="text-base">Delivery Register</CardTitle>
+                <CardDescription>
+                  One row per issued outward (outward no., date, billing address, location / kitchen) with blank Outward
+                  and Inward Officer / Driver columns, with Excel download.
+                </CardDescription>
+              </CardHeader>
+            </Card>
+          </Link>
+        )}
         {REPORT_GROUPS.map((group) =>
           group.reports
             .filter((reportDef) => canAccessReport(reportDef.type, user.permissions))
