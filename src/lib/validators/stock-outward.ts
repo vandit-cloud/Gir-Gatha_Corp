@@ -48,3 +48,11 @@ export type UpdateOutwardInput = z.infer<typeof updateOutwardSchema>;
 export const deliveryAddressSchema = z.object({
   address: z.string().trim().min(1, "Address is required").max(500, "Address is too long"),
 });
+
+/** Bulk actions on the Stock Outward list, in menu order. approveAndIssue runs every remaining step. */
+export type BulkOutwardOperation = "submit" | "approve" | "issue" | "approveAndIssue";
+export type BulkStep = "submit" | "approve" | "issue";
+export type BulkOutwardResult = {
+  done: string[];
+  failed: { outwardNumber: string; reason: string }[];
+};

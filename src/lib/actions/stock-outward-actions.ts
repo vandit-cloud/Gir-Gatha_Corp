@@ -2,7 +2,8 @@
 
 import { Prisma, OutwardStatus, ApprovalDecision } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/auth/guard";
+import { z } from "zod";
+import { requirePermission, requireUser } from "@/lib/auth/guard";
 import { writeAuditLog } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 import { nextDocumentNumber, releaseDocumentNumber } from "@/lib/numbering";
@@ -19,6 +20,9 @@ import {
   updateOutwardSchema,
   deliveryAddressSchema,
   type CreateOutwardInput,
+  type BulkOutwardOperation,
+  type BulkOutwardResult,
+  type BulkStep,
 } from "@/lib/validators/stock-outward";
 import { normalizeAddress } from "@/lib/delivery-address";
 
@@ -267,35 +271,109 @@ export async function updateOutwardAction(
   }
 }
 
+/*
+ * The database work of each status step, run inside the caller's transaction. The single
+ * buttons on the outward page and the bulk actions on the list both use these, so the
+ * status, stock and approver rules live in one place.
+ */
+
+/** DRAFT -> PENDING_APPROVAL. */
+async function submitOutwardInTx(tx: Prisma.TransactionClient, userId: string, id: string) {
+  const existing = await tx.stockOutward.findUniqueOrThrow({ where: { id }, include: { items: true } });
+  if (existing.status !== OutwardStatus.DRAFT) {
+    throw new Error("Only draft outward requests can be submitted for approval.");
+  }
+  // Submitting turns the draft into a claim on stock, so it must still fit what is free.
+  await assertOutwardQtyAvailable(tx, {
+    warehouseId: existing.warehouseId,
+    lines: existing.items.map((line) => ({ itemId: line.itemId, quantity: line.requestedQty })),
+    excludeOutwardId: id,
+  });
+  const updated = await tx.stockOutward.update({
+    where: { id },
+    data: { status: OutwardStatus.PENDING_APPROVAL },
+  });
+  await tx.approval.create({
+    data: {
+      entityType: "StockOutward",
+      entityId: id,
+      outwardFk: id,
+      requestedById: userId,
+    },
+  });
+  return updated;
+}
+
+/** PENDING_APPROVAL -> APPROVED. */
+async function approveOutwardInTx(tx: Prisma.TransactionClient, userId: string, id: string, comment?: string) {
+  const existing = await tx.stockOutward.findUniqueOrThrow({ where: { id }, include: { items: true } });
+  if (existing.status !== OutwardStatus.PENDING_APPROVAL) {
+    throw new Error("Only outward requests pending approval can be approved.");
+  }
+  const approval = await tx.approval.findFirst({
+    where: { outwardFk: id, decision: ApprovalDecision.PENDING },
+    orderBy: { requestedAt: "desc" },
+  });
+  await assertSeparateApprover(tx, userId, [existing.requestedById, approval?.requestedById]);
+  // Other approved/pending outwards may have claimed the stock since this one was requested.
+  await assertOutwardQtyAvailable(tx, {
+    warehouseId: existing.warehouseId,
+    lines: existing.items.map((line) => ({ itemId: line.itemId, quantity: line.requestedQty })),
+    excludeOutwardId: id,
+  });
+  if (approval) {
+    await tx.approval.update({
+      where: { id: approval.id },
+      data: {
+        decision: ApprovalDecision.APPROVED,
+        decidedById: userId,
+        decidedAt: new Date(),
+        comment: comment || null,
+      },
+    });
+  }
+  await tx.stockOutward.update({
+    where: { id },
+    data: { status: OutwardStatus.APPROVED, approvedById: userId },
+  });
+}
+
+/** APPROVED -> ISSUED: the only point stock is actually decremented. */
+async function issueOutwardInTx(tx: Prisma.TransactionClient, userId: string, id: string) {
+  const outward = await tx.stockOutward.findUniqueOrThrow({
+    where: { id },
+    include: { items: true },
+  });
+
+  if (TERMINAL_STATUSES.includes(outward.status)) {
+    throw new Error(`This outward request is already ${outward.status.toLowerCase()} and cannot be processed again.`);
+  }
+  if (outward.status !== OutwardStatus.APPROVED) {
+    throw new Error("Only approved outward requests can be issued.");
+  }
+
+  for (const item of outward.items) {
+    // Lets InsufficientStockError surface as-is if stock has since become insufficient.
+    await applyStockMovement(tx, {
+      itemId: item.itemId,
+      warehouseId: outward.warehouseId,
+      transactionType: "OUTWARD",
+      quantity: item.requestedQty,
+      referenceType: "StockOutward",
+      referenceId: outward.id,
+      referenceNumber: outward.outwardNumber,
+      userId,
+    });
+  }
+
+  await tx.stockOutward.update({ where: { id }, data: { status: OutwardStatus.ISSUED } });
+}
+
 export async function submitOutwardForApprovalAction(id: string): Promise<ActionResult> {
   try {
     const user = await requirePermission("STOCK_OUTWARD_EDIT");
 
-    const outward = await prisma.$transaction(async (tx) => {
-      const existing = await tx.stockOutward.findUniqueOrThrow({ where: { id }, include: { items: true } });
-      if (existing.status !== OutwardStatus.DRAFT) {
-        throw new Error("Only draft outward requests can be submitted for approval.");
-      }
-      // Submitting turns the draft into a claim on stock, so it must still fit what is free.
-      await assertOutwardQtyAvailable(tx, {
-        warehouseId: existing.warehouseId,
-        lines: existing.items.map((line) => ({ itemId: line.itemId, quantity: line.requestedQty })),
-        excludeOutwardId: id,
-      });
-      const updated = await tx.stockOutward.update({
-        where: { id },
-        data: { status: OutwardStatus.PENDING_APPROVAL },
-      });
-      await tx.approval.create({
-        data: {
-          entityType: "StockOutward",
-          entityId: id,
-          outwardFk: id,
-          requestedById: user.id,
-        },
-      });
-      return updated;
-    });
+    const outward = await prisma.$transaction((tx) => submitOutwardInTx(tx, user.id, id));
 
     await writeAuditLog({
       userId: user.id,
@@ -323,38 +401,7 @@ export async function approveOutwardAction(id: string, comment?: string): Promis
   try {
     const user = await requirePermission("STOCK_OUTWARD_APPROVE");
 
-    await prisma.$transaction(async (tx) => {
-      const existing = await tx.stockOutward.findUniqueOrThrow({ where: { id }, include: { items: true } });
-      if (existing.status !== OutwardStatus.PENDING_APPROVAL) {
-        throw new Error("Only outward requests pending approval can be approved.");
-      }
-      const approval = await tx.approval.findFirst({
-        where: { outwardFk: id, decision: ApprovalDecision.PENDING },
-        orderBy: { requestedAt: "desc" },
-      });
-      await assertSeparateApprover(tx, user.id, [existing.requestedById, approval?.requestedById]);
-      // Other approved/pending outwards may have claimed the stock since this one was requested.
-      await assertOutwardQtyAvailable(tx, {
-        warehouseId: existing.warehouseId,
-        lines: existing.items.map((line) => ({ itemId: line.itemId, quantity: line.requestedQty })),
-        excludeOutwardId: id,
-      });
-      if (approval) {
-        await tx.approval.update({
-          where: { id: approval.id },
-          data: {
-            decision: ApprovalDecision.APPROVED,
-            decidedById: user.id,
-            decidedAt: new Date(),
-            comment: comment || null,
-          },
-        });
-      }
-      await tx.stockOutward.update({
-        where: { id },
-        data: { status: OutwardStatus.APPROVED, approvedById: user.id },
-      });
-    });
+    await prisma.$transaction((tx) => approveOutwardInTx(tx, user.id, id, comment));
 
     await writeAuditLog({ userId: user.id, action: "APPROVE", entityType: "StockOutward", entityId: id });
     revalidatePath(`/stock/outward/${id}`);
@@ -415,35 +462,7 @@ export async function issueOutwardAction(id: string): Promise<ActionResult> {
   try {
     const user = await requirePermission("STOCK_OUTWARD_EDIT");
 
-    await prisma.$transaction(async (tx) => {
-      const outward = await tx.stockOutward.findUniqueOrThrow({
-        where: { id },
-        include: { items: true },
-      });
-
-      if (TERMINAL_STATUSES.includes(outward.status)) {
-        throw new Error(`This outward request is already ${outward.status.toLowerCase()} and cannot be processed again.`);
-      }
-      if (outward.status !== OutwardStatus.APPROVED) {
-        throw new Error("Only approved outward requests can be issued.");
-      }
-
-      for (const item of outward.items) {
-        // Lets InsufficientStockError surface as-is if stock has since become insufficient.
-        await applyStockMovement(tx, {
-          itemId: item.itemId,
-          warehouseId: outward.warehouseId,
-          transactionType: "OUTWARD",
-          quantity: item.requestedQty,
-          referenceType: "StockOutward",
-          referenceId: outward.id,
-          referenceNumber: outward.outwardNumber,
-          userId: user.id,
-        });
-      }
-
-      await tx.stockOutward.update({ where: { id }, data: { status: OutwardStatus.ISSUED } });
-    });
+    await prisma.$transaction((tx) => issueOutwardInTx(tx, user.id, id));
 
     await writeAuditLog({
       userId: user.id,
@@ -456,6 +475,112 @@ export async function issueOutwardAction(id: string): Promise<ActionResult> {
     revalidatePath("/stock/outward");
     revalidatePath("/dashboard");
     return { ok: true, data: undefined };
+  } catch (error) {
+    return actionError(error);
+  }
+}
+
+/** Steps each bulk operation runs, by the outward's current status. Missing = not eligible. */
+const BULK_STEPS: Record<BulkOutwardOperation, Partial<Record<OutwardStatus, BulkStep[]>>> = {
+  submit: { DRAFT: ["submit"] },
+  approve: { PENDING_APPROVAL: ["approve"] },
+  issue: { APPROVED: ["issue"] },
+  approveAndIssue: {
+    DRAFT: ["submit", "approve", "issue"],
+    PENDING_APPROVAL: ["approve", "issue"],
+    APPROVED: ["issue"],
+  },
+};
+
+const BULK_NEEDS: Record<BulkOutwardOperation, string> = {
+  submit: "only drafts can be submitted",
+  approve: "only outwards pending approval can be approved",
+  issue: "only approved outwards can be issued",
+  approveAndIssue: "only draft, pending or approved outwards can be issued",
+};
+
+const bulkOutwardSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1, "Select at least one outward.").max(100, "Select at most 100 outwards at a time."),
+  operation: z.enum(["submit", "approve", "issue", "approveAndIssue"]),
+});
+
+/**
+ * Super Admin only: runs one status step (or, for approveAndIssue, every remaining step up to
+ * ISSUED) on many outwards. Outwards are handled one at a time, oldest number first, each in
+ * its own transaction: one that fails (wrong status, not enough stock, approver rule) is
+ * reported and left exactly as it was, and the rest still go through.
+ */
+export async function bulkOutwardAction(
+  ids: string[],
+  operation: BulkOutwardOperation,
+): Promise<ActionResult<BulkOutwardResult>> {
+  try {
+    const user = await requireUser();
+    if (user.roleName !== "Super Admin") throw new Error("Only administrators can use bulk actions.");
+    const input = bulkOutwardSchema.parse({ ids, operation });
+
+    const outwards = await prisma.stockOutward.findMany({
+      where: { id: { in: [...new Set(input.ids)] } },
+      select: { id: true, outwardNumber: true, status: true },
+      orderBy: { outwardNumber: "asc" },
+    });
+
+    const result: BulkOutwardResult = { done: [], failed: [] };
+    let submittedOnly = 0;
+
+    for (const outward of outwards) {
+      const steps = BULK_STEPS[input.operation][outward.status];
+      if (!steps) {
+        result.failed.push({
+          outwardNumber: outward.outwardNumber,
+          reason: `It is ${outward.status.replace(/_/g, " ").toLowerCase()}; ${BULK_NEEDS[input.operation]}.`,
+        });
+        continue;
+      }
+
+      try {
+        await prisma.$transaction(async (tx) => {
+          for (const step of steps) {
+            if (step === "submit") await submitOutwardInTx(tx, user.id, outward.id);
+            else if (step === "approve") await approveOutwardInTx(tx, user.id, outward.id);
+            else await issueOutwardInTx(tx, user.id, outward.id);
+          }
+        });
+      } catch (error) {
+        const failure = actionError(error);
+        result.failed.push({ outwardNumber: outward.outwardNumber, reason: failure.ok ? "" : failure.error });
+        continue;
+      }
+
+      result.done.push(outward.outwardNumber);
+      if (steps.length === 1 && steps[0] === "submit") submittedOnly++;
+      for (const step of steps) {
+        await writeAuditLog({
+          userId: user.id,
+          action: step === "approve" ? "APPROVE" : "EDIT",
+          entityType: "StockOutward",
+          entityId: outward.id,
+          newValues: {
+            ...(step === "submit" ? { status: "PENDING_APPROVAL" } : step === "issue" ? { status: "ISSUED" } : {}),
+            bulk: true,
+          },
+        });
+      }
+    }
+
+    // One notice for the whole batch instead of one per outward.
+    if (submittedOnly > 0) {
+      await notifyRoleByName("Store Manager", {
+        type: "PENDING_APPROVAL",
+        title: "Stock Outwards pending approval",
+        message: `${submittedOnly} outward request${submittedOnly === 1 ? " is" : "s are"} awaiting approval.`,
+        entityType: "StockOutward",
+      });
+    }
+
+    revalidatePath("/stock/outward");
+    revalidatePath("/dashboard");
+    return { ok: true, data: result };
   } catch (error) {
     return actionError(error);
   }

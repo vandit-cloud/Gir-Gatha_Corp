@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { TableSearchInput } from "@/components/shared/table-search-input";
 import { UrlSelectFilter } from "@/components/shared/url-select-filter";
 import { OutwardListTable, type OutwardRow } from "@/components/stock-outward/outward-list-table";
+import { OutwardStatusQuickFilter } from "@/components/stock-outward/outward-status-quick-filter";
 import { Button } from "@/components/ui/button";
 
 export const metadata = { title: "Stock Outward" };
@@ -105,6 +106,7 @@ export default async function StockOutwardListPage({
           </div>
         }
       />
+      <OutwardStatusQuickFilter />
       <div className="flex flex-wrap items-center gap-3">
         <TableSearchInput placeholder="Search by outward #, department, project, location, kitchen or billing..." />
         <UrlSelectFilter
@@ -136,7 +138,11 @@ export default async function StockOutwardListPage({
           />
         )}
       </div>
-      <OutwardListTable data={rows} pagination={paginationMeta(total, pagination)} />
+      <OutwardListTable
+        data={rows}
+        pagination={paginationMeta(total, pagination)}
+        canBulk={user.roleName === "Super Admin"}
+      />
     </div>
   );
 }
