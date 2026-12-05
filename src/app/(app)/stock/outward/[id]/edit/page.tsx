@@ -52,8 +52,15 @@ export default async function EditStockOutwardPage({
         warehouseStocks: { select: { warehouseId: true, quantity: true } },
       },
     }),
-    prisma.vehicle.findMany({ orderBy: { vehicleNumber: "asc" } }),
-    prisma.driver.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" } }),
+    // Archived vehicles and inactive drivers are hidden, except the ones this outward already uses.
+    prisma.vehicle.findMany({
+      where: { OR: [{ status: { not: "INACTIVE" } }, ...(outward.vehicleId ? [{ id: outward.vehicleId }] : [])] },
+      orderBy: { vehicleNumber: "asc" },
+    }),
+    prisma.driver.findMany({
+      where: { OR: [{ status: "ACTIVE" }, ...(outward.driverId ? [{ id: outward.driverId }] : [])] },
+      orderBy: { fullName: "asc" },
+    }),
     prisma.deliveryAddress.findMany({ orderBy: { address: "asc" }, select: { id: true, address: true } }),
   ]);
 

@@ -21,7 +21,8 @@ export default async function NewStockOutwardPage() {
         warehouseStocks: { select: { warehouseId: true, quantity: true } },
       },
     }),
-    prisma.vehicle.findMany({ orderBy: { vehicleNumber: "asc" } }),
+    // Archived vehicles (status INACTIVE) are hidden from the picker.
+    prisma.vehicle.findMany({ where: { status: { not: "INACTIVE" } }, orderBy: { vehicleNumber: "asc" } }),
     prisma.driver.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" } }),
     prisma.deliveryAddress.findMany({ orderBy: { address: "asc" }, select: { id: true, address: true } }),
   ]);

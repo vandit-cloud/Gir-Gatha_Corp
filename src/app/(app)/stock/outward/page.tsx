@@ -144,6 +144,8 @@ export default async function StockOutwardListPage({
         )}
       </div>
       <OutwardListTable
+        // A new page or filter starts with nothing ticked and no old bulk result showing.
+        key={JSON.stringify(sp)}
         data={rows}
         pagination={paginationMeta(total, pagination)}
         canBulk={user.roleName === "Super Admin"}
