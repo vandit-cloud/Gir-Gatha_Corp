@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  FileSpreadsheet,
   LayoutDashboard,
   Package,
   Tags,
@@ -71,6 +72,12 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Warehouses", href: "/warehouses", icon: Warehouse, permission: "WAREHOUSE_VIEW" },
       { label: "Stock Inward", href: "/stock/inward", icon: ArrowDownToLine, permission: "STOCK_INWARD_VIEW" },
       { label: "Stock Outward", href: "/stock/outward", icon: ArrowUpFromLine, permission: "STOCK_OUTWARD_VIEW" },
+      {
+        label: "Excel Reports",
+        href: "/excel-reports",
+        icon: FileSpreadsheet,
+        permission: ["STOCK_INWARD_VIEW", "STOCK_OUTWARD_VIEW"],
+      },
       { label: "Stock Transfer", href: "/stock/transfer", icon: ArrowLeftRight, permission: "STOCK_TRANSFER_VIEW" },
       { label: "Stock Adjustment", href: "/stock/adjustment", icon: ClipboardEdit, permission: "STOCK_ADJUSTMENT_VIEW" },
       { label: "Inventory Ledger", href: "/inventory-ledger", icon: ScrollText, permission: "INVENTORY_LEDGER_VIEW" },
