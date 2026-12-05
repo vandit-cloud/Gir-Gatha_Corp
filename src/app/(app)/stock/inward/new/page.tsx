@@ -76,7 +76,8 @@ export default async function NewStockInwardPage({
         taxPercent: true,
       },
     }),
-    prisma.vehicle.findMany({ orderBy: { vehicleNumber: "asc" } }),
+    // Archived vehicles (status INACTIVE) are hidden from the picker.
+    prisma.vehicle.findMany({ where: { status: { not: "INACTIVE" } }, orderBy: { vehicleNumber: "asc" } }),
     prisma.driver.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" } }),
     prisma.purchaseOrder.findMany({
       // Unapproved POs are listed (disabled) so the supplier's full PO list is visible.

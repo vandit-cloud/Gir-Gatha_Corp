@@ -52,8 +52,15 @@ export default async function EditStockInwardPage({
         taxPercent: true,
       },
     }),
-    prisma.vehicle.findMany({ orderBy: { vehicleNumber: "asc" } }),
-    prisma.driver.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" } }),
+    // Archived vehicles and inactive drivers are hidden, except the ones this inward already uses.
+    prisma.vehicle.findMany({
+      where: { OR: [{ status: { not: "INACTIVE" } }, ...(inward.vehicleId ? [{ id: inward.vehicleId }] : [])] },
+      orderBy: { vehicleNumber: "asc" },
+    }),
+    prisma.driver.findMany({
+      where: { OR: [{ status: "ACTIVE" }, ...(inward.driverId ? [{ id: inward.driverId }] : [])] },
+      orderBy: { fullName: "asc" },
+    }),
     prisma.purchaseOrder.findMany({
       // Keep this inward's own PO selectable even if it has since been fully received.
       where: {
