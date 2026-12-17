@@ -1,4 +1,4 @@
-# Kishan Corporation — Fresh Produce ERP
+# Gir-Gatha Corporation — Fresh Produce ERP
 
 A production-shaped Next.js 16 ERP covering fresh-produce procurement,
 sorting/grading, inventory, sales, dispatch/logistics, fleet, and workforce
