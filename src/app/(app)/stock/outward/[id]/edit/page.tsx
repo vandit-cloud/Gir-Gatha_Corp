@@ -18,8 +18,7 @@ export default async function EditStockOutwardPage({
 
   const outward = await prisma.stockOutward.findUnique({
     where: { id },
-    // Same row order as the details page and the challan print.
-    include: { items: { orderBy: { id: "asc" } } },
+    include: { items: true },
   });
   if (!outward) notFound();
   const EDITABLE: OutwardStatus[] = [OutwardStatus.DRAFT, OutwardStatus.APPROVED, OutwardStatus.ISSUED];
@@ -37,7 +36,7 @@ export default async function EditStockOutwardPage({
     }
   }
   const lineItemIds = outward.items.map((line) => line.itemId);
-  const [warehouses, items, vehicles, drivers, savedAddresses, savedLocations, settingsOrderId] = await Promise.all([
+  const [warehouses, items, vehicles, drivers, savedAddresses, settingsOrderId] = await Promise.all([
     // Keep the draft's current warehouse/items selectable even if since deactivated.
     prisma.warehouse.findMany({
       where: { OR: [{ status: "ACTIVE" }, { id: outward.warehouseId }] },
@@ -64,7 +63,6 @@ export default async function EditStockOutwardPage({
       orderBy: { fullName: "asc" },
     }),
     prisma.deliveryAddress.findMany({ orderBy: { address: "asc" }, select: { id: true, address: true } }),
-    prisma.savedLocation.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     getOutwardOrderId(),
   ]);
 
@@ -97,7 +95,6 @@ export default async function EditStockOutwardPage({
         vehicles={vehicles.map((v) => ({ id: v.id, vehicleNumber: v.vehicleNumber }))}
         drivers={drivers.map((d) => ({ id: d.id, fullName: d.fullName }))}
         savedAddresses={savedAddresses}
-        savedLocations={savedLocations}
         // A saved outward keeps its own Order ID; a blank one gets the Settings value on save.
         orderId={outward.orderReference?.trim() || settingsOrderId}
         canRemoveAddresses={user.roleName === "Super Admin"}
@@ -112,6 +109,7 @@ export default async function EditStockOutwardPage({
           deliveryAddress: outward.deliveryAddress ?? "",
           billingAddress: outward.billingAddress ?? "",
           sealNumber: outward.sealNumber ?? "",
+          location: outward.location ?? "",
           kitchen: outward.kitchen ?? "",
           crates: outward.crates ?? undefined,
           setTemp: outward.setTemp ?? "",
@@ -127,7 +125,6 @@ export default async function EditStockOutwardPage({
             batchNumber: line.batchNumber ?? "",
             serialNumber: line.serialNumber ?? "",
             crates: line.crates ?? undefined,
-            location: line.location ?? "",
           })),
         }}
       />

@@ -1,10 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { checkRange } from "@/lib/services/inward-vendor-summary-range";
 import { addressLabel, issuedOutwardsWhere, locationKitchen } from "@/lib/services/outward-summary";
-import { groupLinesByLocation } from "@/lib/outward-locations";
 
 /**
- * Delivery Register: one row per location of each ISSUED outward over a chosen period (at most one calendar
+ * Delivery Register: one row per ISSUED outward over a chosen period (at most one calendar
  * month), optionally limited to chosen billing addresses. The Outward and Inward Officer /
  * Driver columns are left blank on purpose; the client fills them in by hand.
  */
@@ -20,8 +19,6 @@ export type DeliveryRegisterFilters = {
 
 export type DeliveryRegisterRow = {
   sr: number;
-  /** Unique per row: an outward with two locations has two rows. */
-  key: string;
   outwardId: string;
   outwardNumber: string;
   date: Date;
@@ -45,36 +42,24 @@ type RawOutward = {
   outwardNumber: string;
   date: Date;
   billingAddress: string | null;
+  location: string | null;
   kitchen: string | null;
-  /** The outward's lines in challan order; only their locations are needed. */
-  items: { location: string | null }[];
 };
 
-/**
- * One row per location of each outward (same order and grouping as the challan print, lines
- * without a location last), numbered 1, 2, 3… across the register in the order given (date,
- * then outward number). An outward whose lines have no location gives one row.
- */
+/** Numbers the rows 1, 2, 3… in the order given (date, then outward number). */
 export function toRegisterRows(outwards: readonly RawOutward[]): DeliveryRegisterRow[] {
-  const rows: DeliveryRegisterRow[] = [];
-  for (const o of outwards) {
+  return outwards.map((o, i) => {
     const billing = o.billingAddress?.trim() || null;
-    const groups = groupLinesByLocation(o.items);
-    const locations = groups.length ? groups.map((g) => g.location) : [null];
-    for (const location of locations) {
-      rows.push({
-        sr: rows.length + 1,
-        key: `${o.id}|${location ?? ""}`,
-        outwardId: o.id,
-        outwardNumber: o.outwardNumber,
-        date: o.date,
-        billingName: billing ? addressLabel(billing) : "",
-        billingAddress: billing,
-        locationKitchen: locationKitchen(location, o.kitchen),
-      });
-    }
-  }
-  return rows;
+    return {
+      sr: i + 1,
+      outwardId: o.id,
+      outwardNumber: o.outwardNumber,
+      date: o.date,
+      billingName: billing ? addressLabel(billing) : "",
+      billingAddress: billing,
+      locationKitchen: locationKitchen(o.location, o.kitchen),
+    };
+  });
 }
 
 /** Loads the register, or returns a user-facing error. */
@@ -87,14 +72,7 @@ export async function getDeliveryRegister(
   const billing = [...new Set(filters.billing ?? [])];
   const outwards = await prisma.stockOutward.findMany({
     where: issuedOutwardsWhere(filters.from as string, range.to, billing),
-    select: {
-      id: true,
-      outwardNumber: true,
-      date: true,
-      billingAddress: true,
-      kitchen: true,
-      items: { select: { location: true }, orderBy: { id: "asc" } },
-    },
+    select: { id: true, outwardNumber: true, date: true, billingAddress: true, location: true, kitchen: true },
     orderBy: [{ date: "asc" }, { outwardNumber: "asc" }],
   });
 

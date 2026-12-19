@@ -55,7 +55,7 @@ export const EXCEL_REPORTS: ExcelReportDef[] = [
     key: "delivery-register",
     type: "outward",
     title: "Delivery Register",
-    description: "One row per location of each issued outward, with blank Outward and Inward Officer / Driver columns to fill in.",
+    description: "One row per issued outward, with blank Outward and Inward Officer / Driver columns to fill in.",
     permission: "STOCK_OUTWARD_VIEW",
     filter: "billing",
     pagePath: "/stock/outward/delivery-register",

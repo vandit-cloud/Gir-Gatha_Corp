@@ -26,7 +26,6 @@ import {
 } from "@/lib/validators/stock-outward";
 import { normalizeAddress } from "@/lib/delivery-address";
 import { getOutwardOrderId } from "@/lib/services/outward-order-id";
-import { locationSummary, normalizeLocation } from "@/lib/outward-locations";
 
 const TERMINAL_STATUSES: OutwardStatus[] = [
   OutwardStatus.ISSUED,
@@ -62,61 +61,13 @@ function challanFields(data: CreateOutwardInput) {
   return {
     billingAddress: data.billingAddress?.trim() || null,
     sealNumber: data.sealNumber || null,
-    // Summary of the line locations, for lists and search; each line keeps its own.
-    location: locationSummary(data.items),
+    location: data.location || null,
     kitchen: data.kitchen || null,
     crates: data.crates ?? null,
     setTemp: data.setTemp || null,
     displayTemp: data.displayTemp || null,
     departureTemp: data.departureTemp || null,
   };
-}
-
-/**
- * Adds every line location not yet in the saved list, so it can be picked next time, and returns
- * the lines with each location in one spelling: the saved one if it exists ("r&r" becomes "R&R"),
- * otherwise as first written on this outward. Reports then never show two spellings of one place.
- */
-async function rememberLocations<T extends { location?: string }>(tx: Prisma.TransactionClient, lines: T[]) {
-  const known = await tx.savedLocation.findMany({ select: { name: true } });
-  const spelling = new Map(known.map((k) => [k.name.toLowerCase(), k.name]));
-  const fresh: string[] = [];
-  for (const line of lines) {
-    const name = normalizeLocation(line.location);
-    if (name && !spelling.has(name.toLowerCase())) {
-      spelling.set(name.toLowerCase(), name);
-      fresh.push(name);
-    }
-  }
-  if (fresh.length) await tx.savedLocation.createMany({ data: fresh.map((name) => ({ name })), skipDuplicates: true });
-  return lines.map((line) => {
-    const name = normalizeLocation(line.location);
-    return { ...line, location: name ? spelling.get(name.toLowerCase())! : undefined };
-  });
-}
-
-/**
- * Removes one location from the saved list (Super Admins only). Outwards keep their own copy
- * of the location text, so past challans and reports are unaffected.
- */
-export async function deleteSavedLocationAction(id: string): Promise<ActionResult<{ id: string }>> {
-  try {
-    const user = await requirePermission("STOCK_OUTWARD_CREATE");
-    if (user.roleName !== "Super Admin") throw new Error("Only administrators can remove saved locations.");
-    const existing = await prisma.savedLocation.findUnique({ where: { id } });
-    if (!existing) throw new Error("This location was already removed.");
-    await prisma.savedLocation.delete({ where: { id } });
-    await writeAuditLog({
-      userId: user.id,
-      action: "ARCHIVE",
-      entityType: "SavedLocation",
-      entityId: id,
-      oldValues: { name: existing.name },
-    });
-    return { ok: true, data: { id } };
-  } catch (error) {
-    return actionError(error);
-  }
 }
 
 /** Adds an address to the shared saved list (or returns the existing one if it is already there). */
@@ -184,7 +135,6 @@ export async function createOutwardAction(input: unknown): Promise<ActionResult<
         throw new Error("One of the selected items no longer exists.");
       }
 
-      data.items = await rememberLocations(tx, data.items);
       const outwardNumber = await nextDocumentNumber(tx, "STOCK_OUTWARD");
       return tx.stockOutward.create({
         data: {
@@ -214,7 +164,6 @@ export async function createOutwardAction(input: unknown): Promise<ActionResult<
               batchNumber: line.batchNumber || null,
               serialNumber: line.serialNumber || null,
               crates: line.crates ?? null,
-              location: normalizeLocation(line.location),
             })),
           },
         },
@@ -265,7 +214,6 @@ export async function updateOutwardAction(
         throw new Error("One of the selected items no longer exists.");
       }
 
-      data.items = await rememberLocations(tx, data.items);
       await tx.stockOutwardItem.deleteMany({ where: { outwardId: id } });
       await tx.stockOutward.update({
         where: { id },
@@ -293,7 +241,6 @@ export async function updateOutwardAction(
               batchNumber: line.batchNumber || null,
               serialNumber: line.serialNumber || null,
               crates: line.crates ?? null,
-              location: normalizeLocation(line.location),
             })),
           },
         },

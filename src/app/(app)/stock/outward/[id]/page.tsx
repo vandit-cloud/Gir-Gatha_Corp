@@ -103,9 +103,9 @@ export default async function StockOutwardDetailPage({
           <Detail label="Destination">{outward.destination ?? "—"}</Detail>
           <Detail label="Order ID">{outward.orderReference ?? "—"}</Detail>
           <Detail label="Seal No">{outward.sealNumber ?? "—"}</Detail>
-          {/* The outward's location is the summary of its line locations. */}
-          <Detail label="Locations">{outward.location ?? "—"}</Detail>
-          <Detail label="Kitchen">{outward.kitchen ?? "—"}</Detail>
+          <Detail label="Location / Kitchen">
+            {[outward.location, outward.kitchen].filter(Boolean).join(" / ") || "—"}
+          </Detail>
           <Detail label="Crates / Set Temp">
             {[outward.crates?.toString(), outward.setTemp].filter(Boolean).join(" / ") || "—"}
           </Detail>
@@ -136,7 +136,6 @@ export default async function StockOutwardDetailPage({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Location</TableHead>
                   <TableHead>Item</TableHead>
                   <TableHead className="text-right">Available (at request)</TableHead>
                   <TableHead>Requested Qty</TableHead>
@@ -149,7 +148,6 @@ export default async function StockOutwardDetailPage({
               <TableBody>
                 {outward.items.map((line) => (
                   <TableRow key={line.id}>
-                    <TableCell>{line.location ?? "—"}</TableCell>
                     <TableCell>
                       <p className="font-medium">{line.item.name}</p>
                       <p className="text-xs text-muted-foreground">{line.item.sku}</p>

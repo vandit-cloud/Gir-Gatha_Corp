@@ -449,8 +449,7 @@ model StockOutward {
   /// Customer's order reference printed as "Order ID" on the challan.
   orderReference  String?
   sealNumber      String?
-  /// Summary of the line locations ("R&R, 54 Acre"), kept in step on every save for lists and search.
-  /// Each line holds its own location (StockOutwardItem.location); kitchen stays one per outward.
+  /// The challan's one delivery location, typed on the outward and printed beside Kitchen.
   location        String?
   kitchen         String?
   crates          Int?
@@ -486,7 +485,8 @@ model DeliveryAddress {
   createdAt DateTime @default(now())
 }
 
-/// Shared list of saved delivery locations offered on each stock outward line.
+/// Saved per-line locations from the 19–20 Dec 2026 format (rolled back at the client's request).
+/// No longer used by the app; kept so that data is not lost.
 model SavedLocation {
   id        String   @id @default(cuid())
   name      String   @unique
@@ -506,7 +506,7 @@ model StockOutwardItem {
   serialNumber         String?
   /// Crates used for this line; the slip's StockOutward.crates is kept as the sum of these.
   crates               Int?
-  /// Where this line is delivered; the challan groups lines under one box per location.
+  /// Per-line location from the 19–20 Dec 2026 format (rolled back). Not used by the app; kept for its data.
   location             String?
 
   @@index([outwardId])
