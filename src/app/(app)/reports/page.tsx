@@ -163,7 +163,7 @@ export default async function ReportsPage({
               <CardHeader>
                 <CardTitle className="text-base">Delivery Register</CardTitle>
                 <CardDescription>
-                  One row per issued outward (outward no., date, billing address, location / kitchen) with blank Outward
+                  One row per location of each issued outward (outward no., date, billing address, location / kitchen) with blank Outward
                   and Inward Officer / Driver columns, with Excel download.
                 </CardDescription>
               </CardHeader>

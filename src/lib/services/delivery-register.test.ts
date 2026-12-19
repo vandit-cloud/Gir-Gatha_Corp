@@ -4,13 +4,15 @@ vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
 const { toRegisterRows } = await import("./delivery-register");
 
-const outward = (n: number, extra: Partial<Parameters<typeof toRegisterRows>[0][number]> = {}) => ({
+type Raw = Parameters<typeof toRegisterRows>[0][number];
+
+const outward = (n: number, extra: Partial<Raw> = {}): Raw => ({
   id: `id${n}`,
   outwardNumber: `OUT-2026-00000${n}`,
   date: new Date(Date.UTC(2026, 11, n)),
   billingAddress: "Hotel Sayaji Kitchens\nAhmedabad\nGSTIN 24ABC",
-  location: "Sola",
   kitchen: "Cafe",
+  items: [{ location: "Sola" }],
   ...extra,
 });
 
@@ -31,11 +33,34 @@ describe("delivery register rows", () => {
     const rows = toRegisterRows([
       outward(1),
       outward(2, { kitchen: null }),
-      outward(3, { location: "  ", kitchen: "Main Kitchen" }),
-      outward(4, { location: null, kitchen: null, billingAddress: "   " }),
+      outward(3, { items: [{ location: "  " }], kitchen: "Main Kitchen" }),
+      outward(4, { items: [{ location: null }], kitchen: null, billingAddress: "   " }),
     ]);
     expect(rows.map((r) => r.locationKitchen)).toEqual(["Sola / Cafe", "Sola", "Main Kitchen", ""]);
     expect(rows[3].billingName).toBe("");
     expect(rows[3].billingAddress).toBeNull();
+  });
+
+  it("gives one row per location, in challan order, numbered across the register", () => {
+    const rows = toRegisterRows([
+      outward(1, {
+        kitchen: null,
+        items: [{ location: "R&R" }, { location: null }, { location: "54 Acre" }, { location: "r&r " }],
+      }),
+      outward(2, { kitchen: null }),
+    ]);
+    expect(rows.map((r) => [r.sr, r.outwardNumber, r.locationKitchen])).toEqual([
+      [1, "OUT-2026-000001", "R&R"],
+      [2, "OUT-2026-000001", "54 Acre"],
+      [3, "OUT-2026-000001", ""],
+      [4, "OUT-2026-000002", "Sola"],
+    ]);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(4);
+  });
+
+  it("still lists an outward that has no lines", () => {
+    const rows = toRegisterRows([outward(1, { items: [] })]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].locationKitchen).toBe("Cafe");
   });
 });

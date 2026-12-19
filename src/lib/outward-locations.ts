@@ -1,0 +1,53 @@
+/**
+ * Per-line locations on a stock outward. Each line can go to its own location; the challan
+ * print and the Delivery Register group lines by location, and the outward keeps a short
+ * summary ("R&R, 54 Acre") in its own `location` field for lists and search.
+ */
+
+/** Trims and collapses inner spaces; blank becomes null. */
+export function normalizeLocation(value: string | null | undefined): string | null {
+  const text = (value ?? "").replace(/\s+/g, " ").trim();
+  return text || null;
+}
+
+/** Locations are matched without regard to case or extra spaces ("r&r " = "R&R"). */
+function locationKey(value: string | null | undefined): string {
+  return normalizeLocation(value)?.toLowerCase() ?? "";
+}
+
+export type LocationGroup<T> = {
+  /** The location as first written on the outward, or null for lines without one. */
+  location: string | null;
+  lines: T[];
+};
+
+/**
+ * Groups lines by location in the order each location first appears; lines without a location
+ * come last. The same location on rows that are not next to each other (A, B, A) still forms
+ * one group, so a location is never printed twice.
+ */
+export function groupLinesByLocation<T extends { location: string | null }>(lines: readonly T[]): LocationGroup<T>[] {
+  const groups = new Map<string, LocationGroup<T>>();
+  for (const line of lines) {
+    const key = locationKey(line.location);
+    let group = groups.get(key);
+    if (!group) {
+      group = { location: normalizeLocation(line.location), lines: [] };
+      groups.set(key, group);
+    }
+    group.lines.push(line);
+  }
+  const blank = groups.get("");
+  groups.delete("");
+  return blank ? [...groups.values(), blank] : [...groups.values()];
+}
+
+/** Distinct line locations in first-appearance order, joined with ", "; null when no line has one. */
+export function locationSummary(lines: readonly { location?: string | null }[]): string | null {
+  const seen = new Map<string, string>();
+  for (const line of lines) {
+    const location = normalizeLocation(line.location);
+    if (location && !seen.has(location.toLowerCase())) seen.set(location.toLowerCase(), location);
+  }
+  return seen.size ? [...seen.values()].join(", ") : null;
+}

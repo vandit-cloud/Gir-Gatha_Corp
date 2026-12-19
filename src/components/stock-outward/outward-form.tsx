@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/table";
 import { Field, FieldLabel, FieldError } from "@/components/ui/field";
 import { ItemCombobox } from "@/components/shared/item-combobox";
+import { LocationCombobox, type LocationOption } from "@/components/stock-outward/location-combobox";
 import {
   createOutwardSchema,
   type CreateOutwardInput,
@@ -48,6 +49,7 @@ import {
   updateOutwardAction,
   saveDeliveryAddressAction,
   deleteSavedAddressAction,
+  deleteSavedLocationAction,
 } from "@/lib/actions/stock-outward-actions";
 
 type WarehouseOption = { id: string; name: string };
@@ -73,7 +75,8 @@ function normalizeUnit(unit: string) {
   return unit.trim().toUpperCase();
 }
 
-function emptyLine() {
+/** A new row starts with the location of the row above, since most items go to the same place. */
+function emptyLine(location = "") {
   return {
     itemId: "",
     requestedQty: 0,
@@ -82,6 +85,7 @@ function emptyLine() {
     batchNumber: "",
     serialNumber: "",
     crates: undefined,
+    location,
   };
 }
 
@@ -91,6 +95,7 @@ export function OutwardForm({
   vehicles,
   drivers,
   savedAddresses,
+  savedLocations = [],
   canRemoveAddresses = false,
   mode = "create",
   outwardId,
@@ -101,7 +106,8 @@ export function OutwardForm({
   vehicles: VehicleOption[];
   drivers: DriverOption[];
   savedAddresses: AddressOption[];
-  /** Super Admins get a × beside each saved address to remove it from the list. */
+  savedLocations?: LocationOption[];
+  /** Super Admins get a × beside each saved address and location to remove it from the list. */
   canRemoveAddresses?: boolean;
   mode?: "create" | "edit";
   outwardId?: string;
@@ -138,7 +144,6 @@ export function OutwardForm({
       billingAddress: "",
       orderReference: "",
       sealNumber: "",
-      location: "",
       kitchen: "",
       crates: undefined,
       setTemp: "",
@@ -162,6 +167,30 @@ export function OutwardForm({
   const [openAddressSelect, setOpenAddressSelect] = useState<AddressFieldName | null>(null);
   const [addressToRemove, setAddressToRemove] = useState<AddressOption | null>(null);
   const [removingAddress, startRemovingAddress] = useTransition();
+  const [locations, setLocations] = useState(savedLocations);
+  const [locationToRemove, setLocationToRemove] = useState<LocationOption | null>(null);
+  const [removingLocation, startRemovingLocation] = useTransition();
+
+  function confirmRemoveLocation() {
+    const target = locationToRemove;
+    if (!target) return;
+    startRemovingLocation(async () => {
+      const result = await deleteSavedLocationAction(target.id);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      // Rows already using it keep their text; only the saved-list entry goes.
+      setLocations((prev) => prev.filter((l) => l.id !== target.id));
+      setLocationToRemove(null);
+      toast.success("Location removed from the saved list.");
+    });
+  }
+
+  function addRow() {
+    const rows = getValues("items") ?? [];
+    append(emptyLine(rows[rows.length - 1]?.location ?? ""));
+  }
 
   function confirmRemoveAddress() {
     const target = addressToRemove;
@@ -447,10 +476,6 @@ export function OutwardForm({
               <Input id="sealNumber" {...register("sealNumber")} />
             </Field>
             <Field>
-              <FieldLabel htmlFor="location">Location</FieldLabel>
-              <Input id="location" {...register("location")} />
-            </Field>
-            <Field>
               <FieldLabel htmlFor="kitchen">Kitchen</FieldLabel>
               <Input id="kitchen" {...register("kitchen")} />
             </Field>
@@ -485,7 +510,7 @@ export function OutwardForm({
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">Line Items</CardTitle>
-          <Button type="button" variant="outline" size="sm" onClick={() => append(emptyLine())}>
+          <Button type="button" variant="outline" size="sm" onClick={addRow}>
             <Plus className="mr-2 h-4 w-4" /> Add Row
           </Button>
         </CardHeader>
@@ -497,6 +522,7 @@ export function OutwardForm({
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="min-w-[180px]">Location</TableHead>
                   <TableHead className="min-w-[220px]">Item *</TableHead>
                   <TableHead className="w-32">Available Qty</TableHead>
                   <TableHead className="w-28">Requested Qty *</TableHead>
@@ -517,6 +543,21 @@ export function OutwardForm({
 
                   return (
                     <TableRow key={field.id}>
+                      <TableCell>
+                        <Controller
+                          control={control}
+                          name={`items.${index}.location`}
+                          render={({ field }) => (
+                            <LocationCombobox
+                              locations={locations}
+                              value={field.value || undefined}
+                              onChange={field.onChange}
+                              onRemoveSaved={canRemoveAddresses ? setLocationToRemove : undefined}
+                            />
+                          )}
+                        />
+                        <FieldError errors={[errors.items?.[index]?.location]} />
+                      </TableCell>
                       <TableCell>
                         <ItemCombobox
                           items={items}
@@ -637,6 +678,38 @@ export function OutwardForm({
               className="bg-destructive text-white hover:bg-destructive/90"
             >
               {removingAddress ? "Removing..." : "Remove"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={locationToRemove !== null}
+        onOpenChange={(open) => {
+          if (!open && !removingLocation) setLocationToRemove(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this saved location?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2">
+                <p className="rounded-md border bg-muted/50 p-2 text-foreground">{locationToRemove?.name}</p>
+                <p>It disappears from the location list. Outwards that already use it keep it unchanged.</p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removingLocation}>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                confirmRemoveLocation();
+              }}
+              disabled={removingLocation}
+              className="bg-destructive text-white hover:bg-destructive/90"
+            >
+              {removingLocation ? "Removing..." : "Remove"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

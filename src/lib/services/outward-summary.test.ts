@@ -41,6 +41,20 @@ describe("outward summary grouping", () => {
     expect(s.total).toBe(0.3);
   });
 
+  it("keeps a row per location when one outward sends the item to two places", () => {
+    const [s] = groupByItem([
+      { ...line("1", 1, "bargad", "KG", 10), locationKitchen: "R&R" },
+      { ...line("1", 1, "bargad", "KG", 20), locationKitchen: "54 Acre" },
+      { ...line("1", 1, "bargad", "KG", 5), locationKitchen: "r&r" },
+    ]);
+    expect(s.rows.map((r) => [r.locationKitchen, r.qty])).toEqual([
+      ["R&R", 15],
+      ["54 Acre", 20],
+    ]);
+    expect(new Set(s.rows.map((r) => r.key)).size).toBe(2);
+    expect(s.total).toBe(35);
+  });
+
   it("never adds different units together", () => {
     const sections = groupByItem([line("1", 1, "bargad", "KG", 5), line("2", 2, "bargad", "EA", 3)]);
     expect(sections).toHaveLength(2);
