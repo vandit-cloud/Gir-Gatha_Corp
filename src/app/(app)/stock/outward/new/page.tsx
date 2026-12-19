@@ -2,13 +2,14 @@ import { requirePermission } from "@/lib/auth/guard";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/shared/page-header";
 import { OutwardForm } from "@/components/stock-outward/outward-form";
+import { getOutwardOrderId } from "@/lib/services/outward-order-id";
 
 export const metadata = { title: "New Stock Outward" };
 
 export default async function NewStockOutwardPage() {
   const user = await requirePermission("STOCK_OUTWARD_CREATE");
 
-  const [warehouses, items, vehicles, drivers, savedAddresses, savedLocations] = await Promise.all([
+  const [warehouses, items, vehicles, drivers, savedAddresses, savedLocations, settingsOrderId] = await Promise.all([
     prisma.warehouse.findMany({ where: { status: "ACTIVE" }, orderBy: { name: "asc" } }),
     prisma.item.findMany({
       where: { isActive: true },
@@ -26,6 +27,7 @@ export default async function NewStockOutwardPage() {
     prisma.driver.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" } }),
     prisma.deliveryAddress.findMany({ orderBy: { address: "asc" }, select: { id: true, address: true } }),
     prisma.savedLocation.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    getOutwardOrderId(),
   ]);
 
   return (
@@ -47,6 +49,7 @@ export default async function NewStockOutwardPage() {
         drivers={drivers.map((d) => ({ id: d.id, fullName: d.fullName }))}
         savedAddresses={savedAddresses}
         savedLocations={savedLocations}
+        orderId={settingsOrderId}
         canRemoveAddresses={user.roleName === "Super Admin"}
       />
     </div>

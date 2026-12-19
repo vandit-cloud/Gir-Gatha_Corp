@@ -25,6 +25,7 @@ import {
   type BulkStep,
 } from "@/lib/validators/stock-outward";
 import { normalizeAddress } from "@/lib/delivery-address";
+import { getOutwardOrderId } from "@/lib/services/outward-order-id";
 import { locationSummary, normalizeLocation } from "@/lib/outward-locations";
 
 const TERMINAL_STATUSES: OutwardStatus[] = [
@@ -60,7 +61,6 @@ async function loadItemsWithWarehouseStock(tx: Prisma.TransactionClient, itemIds
 function challanFields(data: CreateOutwardInput) {
   return {
     billingAddress: data.billingAddress?.trim() || null,
-    orderReference: data.orderReference || null,
     sealNumber: data.sealNumber || null,
     // Summary of the line locations, for lists and search; each line keeps its own.
     location: locationSummary(data.items),
@@ -189,6 +189,8 @@ export async function createOutwardAction(input: unknown): Promise<ActionResult<
       return tx.stockOutward.create({
         data: {
           outwardNumber,
+          // Fixed customer order number from Settings; not typed on the form.
+          orderReference: await getOutwardOrderId(tx),
           date: new Date(data.date),
           department: data.department || null,
           project: data.project || null,
@@ -277,6 +279,8 @@ export async function updateOutwardAction(
           destination: data.destination || null,
           deliveryAddress: data.deliveryAddress?.trim() || null,
           ...challanFields(data),
+          // A saved outward keeps the Order ID it was made with; only a blank one is filled in.
+          ...(existing.orderReference?.trim() ? {} : { orderReference: await getOutwardOrderId(tx) }),
           receiver: data.receiver || null,
           purpose: data.purpose || null,
           remarks: data.remarks || null,

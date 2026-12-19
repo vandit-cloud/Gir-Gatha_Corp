@@ -4,6 +4,7 @@ import { requirePermission } from "@/lib/auth/guard";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/shared/page-header";
 import { OutwardForm } from "@/components/stock-outward/outward-form";
+import { getOutwardOrderId } from "@/lib/services/outward-order-id";
 
 export const metadata = { title: "Edit Stock Outward" };
 
@@ -36,7 +37,7 @@ export default async function EditStockOutwardPage({
     }
   }
   const lineItemIds = outward.items.map((line) => line.itemId);
-  const [warehouses, items, vehicles, drivers, savedAddresses, savedLocations] = await Promise.all([
+  const [warehouses, items, vehicles, drivers, savedAddresses, savedLocations, settingsOrderId] = await Promise.all([
     // Keep the draft's current warehouse/items selectable even if since deactivated.
     prisma.warehouse.findMany({
       where: { OR: [{ status: "ACTIVE" }, { id: outward.warehouseId }] },
@@ -64,6 +65,7 @@ export default async function EditStockOutwardPage({
     }),
     prisma.deliveryAddress.findMany({ orderBy: { address: "asc" }, select: { id: true, address: true } }),
     prisma.savedLocation.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    getOutwardOrderId(),
   ]);
 
   return (
@@ -96,6 +98,8 @@ export default async function EditStockOutwardPage({
         drivers={drivers.map((d) => ({ id: d.id, fullName: d.fullName }))}
         savedAddresses={savedAddresses}
         savedLocations={savedLocations}
+        // A saved outward keeps its own Order ID; a blank one gets the Settings value on save.
+        orderId={outward.orderReference?.trim() || settingsOrderId}
         canRemoveAddresses={user.roleName === "Super Admin"}
         defaultValues={{
           date: outward.date.toISOString().slice(0, 10),
@@ -107,7 +111,6 @@ export default async function EditStockOutwardPage({
           destination: outward.destination ?? "",
           deliveryAddress: outward.deliveryAddress ?? "",
           billingAddress: outward.billingAddress ?? "",
-          orderReference: outward.orderReference ?? "",
           sealNumber: outward.sealNumber ?? "",
           kitchen: outward.kitchen ?? "",
           crates: outward.crates ?? undefined,

@@ -27,7 +27,6 @@ export const createOutwardSchema = z.object({
   destination: z.string().optional(),
   deliveryAddress: z.string().optional(),
   billingAddress: z.string().optional(),
-  orderReference: z.string().optional(),
   sealNumber: z.string().optional(),
   kitchen: z.string().optional(),
   crates: optionalCrates,

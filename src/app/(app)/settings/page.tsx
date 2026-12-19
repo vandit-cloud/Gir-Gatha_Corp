@@ -4,7 +4,7 @@ import { requirePermission } from "@/lib/auth/guard";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SystemSettingsForm } from "@/components/settings/system-settings-form";
-import { SETTING_KEYS } from "@/lib/validators/settings";
+import { DEFAULT_OUTWARD_ORDER_ID, SETTING_KEYS } from "@/lib/validators/settings";
 import { COMPANY_NAME } from "@/lib/brand";
 
 export const metadata = { title: "System Settings" };
@@ -77,6 +77,7 @@ export default async function SettingsPage() {
           highWastageThresholdPercent: valueOf(map, SETTING_KEYS.HIGH_WASTAGE_THRESHOLD_PERCENT, 15),
           crateOverdueThresholdDays: valueOf(map, SETTING_KEYS.CRATE_OVERDUE_THRESHOLD_DAYS, 14),
           requireSeparateApprover: valueOf<unknown>(map, SETTING_KEYS.REQUIRE_SEPARATE_APPROVER, false) === true,
+          outwardOrderId: valueOf(map, SETTING_KEYS.OUTWARD_ORDER_ID, DEFAULT_OUTWARD_ORDER_ID),
         }}
         companyLogoStorageKey={valueOf<string | null>(map, SETTING_KEYS.COMPANY_LOGO_STORAGE_KEY, null)}
       />

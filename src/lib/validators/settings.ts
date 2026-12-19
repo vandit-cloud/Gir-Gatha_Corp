@@ -13,7 +13,11 @@ export const SETTING_KEYS = {
   HIGH_WASTAGE_THRESHOLD_PERCENT: "HIGH_WASTAGE_THRESHOLD_PERCENT",
   CRATE_OVERDUE_THRESHOLD_DAYS: "CRATE_OVERDUE_THRESHOLD_DAYS",
   REQUIRE_SEPARATE_APPROVER: "REQUIRE_SEPARATE_APPROVER",
+  OUTWARD_ORDER_ID: "OUTWARD_ORDER_ID",
 } as const;
+
+/** The customer's order number printed as "Order ID" on every delivery challan, until changed in Settings. */
+export const DEFAULT_OUTWARD_ORDER_ID = "JOSP/476";
 
 export const SELF_APPROVAL_MESSAGE = "You can't approve your own request.";
 
@@ -34,6 +38,7 @@ export const systemSettingsSchema = z.object({
   highWastageThresholdPercent: z.coerce.number().min(1).max(100),
   crateOverdueThresholdDays: z.coerce.number().int().min(1).max(90),
   requireSeparateApprover: z.boolean().default(false),
+  outwardOrderId: z.string().trim().min(1, "Order ID is required.").max(100).default(DEFAULT_OUTWARD_ORDER_ID),
 });
 
 export type SystemSettingsInput = z.infer<typeof systemSettingsSchema>;

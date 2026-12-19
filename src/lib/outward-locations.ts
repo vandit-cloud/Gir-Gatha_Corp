@@ -51,3 +51,33 @@ export function locationSummary(lines: readonly { location?: string | null }[]):
   }
   return seen.size ? [...seen.values()].join(", ") : null;
 }
+
+/**
+ * The same lines reordered so each location's lines sit together, in the order each location
+ * first appears, with lines without a location last (the challan print's order). The outward
+ * form keeps its rows this way so every location is one block.
+ */
+export function orderLinesByLocation<T extends { location?: string | null }>(lines: readonly T[]): T[] {
+  return groupLinesByLocation(lines.map((line) => ({ line, location: line.location ?? null }))).flatMap((g) =>
+    g.lines.map((x) => x.line),
+  );
+}
+
+export type LocationBlock = {
+  /** The block's location as written on its first row ("" when it has none). */
+  location: string;
+  /** Index of the block's first row, and one past its last row. */
+  start: number;
+  end: number;
+};
+
+/** Runs of consecutive rows with the same location (case and spaces ignored): the form's blocks. */
+export function locationBlocks(lines: readonly { location?: string | null }[]): LocationBlock[] {
+  const blocks: LocationBlock[] = [];
+  lines.forEach((line, index) => {
+    const last = blocks[blocks.length - 1];
+    if (last && locationKey(last.location) === locationKey(line.location)) last.end = index + 1;
+    else blocks.push({ location: normalizeLocation(line.location) ?? "", start: index, end: index + 1 });
+  });
+  return blocks;
+}

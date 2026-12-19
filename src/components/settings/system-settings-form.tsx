@@ -155,6 +155,16 @@ export function SystemSettingsForm({
               {warningDaysError && <p className="text-xs text-destructive">{warningDaysError}</p>}
             </div>
 
+            <div className="space-y-1">
+              <Label htmlFor="outwardOrderId">Delivery Challan Order ID</Label>
+              <Input id="outwardOrderId" {...register("outwardOrderId")} />
+              <p className="text-xs text-muted-foreground">
+                Printed as &quot;Order ID&quot; on every new outward. Change it only when the customer issues a new
+                order number; outwards already saved keep theirs.
+              </p>
+              {errors.outwardOrderId && <p className="text-xs text-destructive">{errors.outwardOrderId.message}</p>}
+            </div>
+
             <div className="flex items-center justify-between rounded-lg border p-3">
               <div>
                 <p className="text-sm font-medium">Allow Negative Stock</p>

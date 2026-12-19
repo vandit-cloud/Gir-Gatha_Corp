@@ -1,13 +1,13 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, useFieldArray, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { BookmarkPlus, Plus, Trash2, X } from "lucide-react";
+import { BookmarkPlus, MapPin, Plus, Trash2, X } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,6 +40,7 @@ import {
 import { Field, FieldLabel, FieldError } from "@/components/ui/field";
 import { ItemCombobox } from "@/components/shared/item-combobox";
 import { LocationCombobox, type LocationOption } from "@/components/stock-outward/location-combobox";
+import { locationBlocks, normalizeLocation, orderLinesByLocation, type LocationBlock } from "@/lib/outward-locations";
 import {
   createOutwardSchema,
   type CreateOutwardInput,
@@ -75,7 +76,7 @@ function normalizeUnit(unit: string) {
   return unit.trim().toUpperCase();
 }
 
-/** A new row starts with the location of the row above, since most items go to the same place. */
+/** A new row belongs to a location block and carries that block's location. */
 function emptyLine(location = "") {
   return {
     itemId: "",
@@ -99,6 +100,7 @@ export function OutwardForm({
   canRemoveAddresses = false,
   mode = "create",
   outwardId,
+  orderId,
   defaultValues,
 }: {
   warehouses: WarehouseOption[];
@@ -111,6 +113,8 @@ export function OutwardForm({
   canRemoveAddresses?: boolean;
   mode?: "create" | "edit";
   outwardId?: string;
+  /** The challan's Order ID: fixed in Settings for new outwards, the saved one when editing. Shown, not typed. */
+  orderId: string;
   defaultValues?: CreateOutwardInput;
 }) {
   const router = useRouter();
@@ -132,7 +136,8 @@ export function OutwardForm({
     formState: { errors, isSubmitting },
   } = useForm<OutwardFormInput, unknown, CreateOutwardInput>({
     resolver: zodResolver(createOutwardSchema),
-    defaultValues: defaultValues ?? {
+    // Rows of one location sit together, so each location shows as one block.
+    defaultValues: defaultValues ? { ...defaultValues, items: orderLinesByLocation(defaultValues.items) } : {
       date: format(new Date(), "yyyy-MM-dd"),
       department: "",
       project: "",
@@ -142,7 +147,6 @@ export function OutwardForm({
       destination: "",
       deliveryAddress: "",
       billingAddress: "",
-      orderReference: "",
       sealNumber: "",
       kitchen: "",
       crates: undefined,
@@ -156,8 +160,9 @@ export function OutwardForm({
     },
   });
 
-  const { fields, append, remove } = useFieldArray({ control, name: "items" });
+  const { fields, append, insert, remove, replace } = useFieldArray({ control, name: "items" });
   const watchedItems = watch("items");
+  const blocks = locationBlocks(watchedItems ?? []);
   const selectedWarehouseId = watch("warehouseId");
   const [billingAddress, deliveryAddress] = watch(["billingAddress", "deliveryAddress"]);
   const watchedAddresses: Record<AddressFieldName, string | undefined> = { billingAddress, deliveryAddress };
@@ -187,9 +192,40 @@ export function OutwardForm({
     });
   }
 
-  function addRow() {
-    const rows = getValues("items") ?? [];
-    append(emptyLine(rows[rows.length - 1]?.location ?? ""));
+  /** "Add item" in a block: a new row at the end of that block, with its location. */
+  function addItem(block: LocationBlock) {
+    insert(block.end, emptyLine(block.location));
+  }
+
+  /** "Add location": a new block at the end, whose location is picked in its header row. */
+  function addLocationBlock() {
+    if (blocks.some((b) => !b.location)) {
+      toast.error("Pick the location of the block that has none first.");
+      return;
+    }
+    append(emptyLine(""));
+  }
+
+  /**
+   * Picking a block's location sets it on every row of the block. If another block already has
+   * that location, the rows join it, so a location is never split in two (just like the print).
+   */
+  function changeBlockLocation(block: LocationBlock, location: string) {
+    const key = normalizeLocation(location)?.toLowerCase() ?? "";
+    const joinsAnother = blocks.some(
+      (b) => b.start !== block.start && (normalizeLocation(b.location)?.toLowerCase() ?? "") === key,
+    );
+    if (joinsAnother) {
+      const rows = (getValues("items") ?? []).map((row, i) =>
+        i >= block.start && i < block.end ? { ...row, location } : row,
+      );
+      replace(orderLinesByLocation(rows));
+      toast.info(location ? `Items moved into the ${location} block.` : "Items moved into the block without a location.");
+      return;
+    }
+    for (let i = block.start; i < block.end; i++) {
+      setValue(`items.${i}.location`, location, { shouldDirty: true });
+    }
   }
 
   function confirmRemoveAddress() {
@@ -468,8 +504,9 @@ export function OutwardForm({
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Field>
-              <FieldLabel htmlFor="orderReference">Order ID</FieldLabel>
-              <Input id="orderReference" {...register("orderReference")} />
+              <FieldLabel htmlFor="orderId">Order ID</FieldLabel>
+              {/* Fixed customer order number (set in Settings), so it is never mistyped. */}
+              <Input id="orderId" value={orderId} readOnly tabIndex={-1} className="bg-muted text-muted-foreground" />
             </Field>
             <Field>
               <FieldLabel htmlFor="sealNumber">Seal No</FieldLabel>
@@ -508,11 +545,11 @@ export function OutwardForm({
       </Card>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader>
           <CardTitle className="text-base">Line Items</CardTitle>
-          <Button type="button" variant="outline" size="sm" onClick={addRow}>
-            <Plus className="mr-2 h-4 w-4" /> Add Row
-          </Button>
+          <p className="text-sm text-muted-foreground">
+            Pick each location once, then add its items under it. Use &quot;Add location&quot; for the next location.
+          </p>
         </CardHeader>
         <CardContent>
           {errors.items?.message && (
@@ -522,7 +559,6 @@ export function OutwardForm({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="min-w-[180px]">Location</TableHead>
                   <TableHead className="min-w-[220px]">Item *</TableHead>
                   <TableHead className="w-32">Available Qty</TableHead>
                   <TableHead className="w-28">Requested Qty *</TableHead>
@@ -534,105 +570,129 @@ export function OutwardForm({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {fields.map((field, index) => {
-                  const line = watchedItems?.[index];
-                  const selectedItem = line?.itemId ? itemMap.get(line.itemId) : undefined;
-                  const requestedQty = Number(line?.requestedQty ?? 0);
-                  const available = selectedItem ? (selectedItem.stockByWarehouse[selectedWarehouseId] ?? 0) : 0;
-                  const exceeds = selectedItem != null && requestedQty > available;
-
-                  return (
-                    <TableRow key={field.id}>
-                      <TableCell>
-                        <Controller
-                          control={control}
-                          name={`items.${index}.location`}
-                          render={({ field }) => (
-                            <LocationCombobox
-                              locations={locations}
-                              value={field.value || undefined}
-                              onChange={field.onChange}
-                              onRemoveSaved={canRemoveAddresses ? setLocationToRemove : undefined}
-                            />
-                          )}
-                        />
-                        <FieldError errors={[errors.items?.[index]?.location]} />
-                      </TableCell>
-                      <TableCell>
-                        <ItemCombobox
-                          items={items}
-                          value={line?.itemId || undefined}
-                          onChange={(v) => handleItemChange(index, v)}
-                        />
-                        <FieldError errors={[errors.items?.[index]?.itemId]} />
-                      </TableCell>
-                      <TableCell className="tabular-nums text-muted-foreground">
-                        {selectedItem && selectedWarehouseId ? `${available.toLocaleString()} ${selectedItem.unit}` : "—"}
-                      </TableCell>
-                      <TableCell>
-                        <Input
-                          type="number"
-                          step="0.001"
-                          min="0"
-                          className={exceeds ? "border-destructive" : undefined}
-                          {...register(`items.${index}.requestedQty`)}
-                        />
-                        {exceeds && (
-                          <p className="mt-1 text-xs text-destructive">Exceeds available stock</p>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Controller
-                          control={control}
-                          name={`items.${index}.unit`}
-                          render={({ field }) => (
-                            <Select value={field.value} onValueChange={field.onChange}>
-                              <SelectTrigger className="w-full">
-                                <SelectValue placeholder="Unit" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {/* Keep a saved unit selectable even if no item uses it any more. */}
-                                {[...new Set([...unitOptions, field.value].filter(Boolean))].map((u) => (
-                                  <SelectItem key={u} value={u}>
-                                    {u}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          )}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Input {...register(`items.${index}.batchNumber`)} />
-                      </TableCell>
-                      <TableCell>
-                        <Input {...register(`items.${index}.serialNumber`)} />
-                      </TableCell>
-                      <TableCell>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="1"
-                          {...register(`items.${index}.crates`, { onChange: syncChallanCrates })}
-                        />
-                        <FieldError errors={[errors.items?.[index]?.crates]} />
-                      </TableCell>
-                      <TableCell>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          disabled={fields.length === 1}
-                          onClick={() => removeLine(index)}
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
+                {blocks.map((block) => (
+                  <Fragment key={fields[block.start]?.id ?? block.start}>
+                    <TableRow className="bg-muted/50 hover:bg-muted/50">
+                      <TableCell colSpan={8}>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="flex items-center gap-1 text-sm font-medium">
+                            <MapPin className="h-4 w-4 text-muted-foreground" /> Location
+                          </span>
+                          <LocationCombobox
+                            className="w-64 bg-background"
+                            locations={locations}
+                            value={block.location || undefined}
+                            onChange={(v) => changeBlockLocation(block, v)}
+                            onRemoveSaved={canRemoveAddresses ? setLocationToRemove : undefined}
+                          />
+                          <span className="text-xs text-muted-foreground">
+                            {block.end - block.start} {block.end - block.start === 1 ? "item" : "items"}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="bg-background"
+                            onClick={() => addItem(block)}
+                          >
+                            <Plus className="mr-2 h-4 w-4" /> Add item
+                          </Button>
+                        </div>
+                        <FieldError errors={[errors.items?.[block.start]?.location]} />
                       </TableCell>
                     </TableRow>
-                  );
-                })}
+                    {fields.slice(block.start, block.end).map((field, offset) => {
+                      const index = block.start + offset;
+                      const line = watchedItems?.[index];
+                      const selectedItem = line?.itemId ? itemMap.get(line.itemId) : undefined;
+                      const requestedQty = Number(line?.requestedQty ?? 0);
+                      const available = selectedItem ? (selectedItem.stockByWarehouse[selectedWarehouseId] ?? 0) : 0;
+                      const exceeds = selectedItem != null && requestedQty > available;
+
+                      return (
+                        <TableRow key={field.id}>
+                          <TableCell>
+                            <ItemCombobox
+                              items={items}
+                              value={line?.itemId || undefined}
+                              onChange={(v) => handleItemChange(index, v)}
+                            />
+                            <FieldError errors={[errors.items?.[index]?.itemId]} />
+                          </TableCell>
+                          <TableCell className="tabular-nums text-muted-foreground">
+                            {selectedItem && selectedWarehouseId ? `${available.toLocaleString()} ${selectedItem.unit}` : "—"}
+                          </TableCell>
+                          <TableCell>
+                            <Input
+                              type="number"
+                              step="0.001"
+                              min="0"
+                              className={exceeds ? "border-destructive" : undefined}
+                              {...register(`items.${index}.requestedQty`)}
+                            />
+                            {exceeds && (
+                              <p className="mt-1 text-xs text-destructive">Exceeds available stock</p>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Controller
+                              control={control}
+                              name={`items.${index}.unit`}
+                              render={({ field }) => (
+                                <Select value={field.value} onValueChange={field.onChange}>
+                                  <SelectTrigger className="w-full">
+                                    <SelectValue placeholder="Unit" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {/* Keep a saved unit selectable even if no item uses it any more. */}
+                                    {[...new Set([...unitOptions, field.value].filter(Boolean))].map((u) => (
+                                      <SelectItem key={u} value={u}>
+                                        {u}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <Input {...register(`items.${index}.batchNumber`)} />
+                          </TableCell>
+                          <TableCell>
+                            <Input {...register(`items.${index}.serialNumber`)} />
+                          </TableCell>
+                          <TableCell>
+                            <Input
+                              type="number"
+                              min="0"
+                              step="1"
+                              {...register(`items.${index}.crates`, { onChange: syncChallanCrates })}
+                            />
+                            <FieldError errors={[errors.items?.[index]?.crates]} />
+                          </TableCell>
+                          <TableCell>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={fields.length === 1}
+                              onClick={() => removeLine(index)}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </Fragment>
+                ))}
               </TableBody>
             </Table>
+          </div>
+          <div className="mt-3 flex justify-end">
+            <Button type="button" variant="outline" size="sm" onClick={addLocationBlock}>
+              <MapPin className="mr-2 h-4 w-4" /> Add location
+            </Button>
           </div>
         </CardContent>
       </Card>

@@ -24,6 +24,7 @@ export async function saveSystemSettingsAction(input: unknown): Promise<ActionRe
       [SETTING_KEYS.HIGH_WASTAGE_THRESHOLD_PERCENT, data.highWastageThresholdPercent],
       [SETTING_KEYS.CRATE_OVERDUE_THRESHOLD_DAYS, data.crateOverdueThresholdDays],
       [SETTING_KEYS.REQUIRE_SEPARATE_APPROVER, data.requireSeparateApprover],
+      [SETTING_KEYS.OUTWARD_ORDER_ID, data.outwardOrderId],
     ];
 
     const existingRows = await prisma.systemSetting.findMany({
