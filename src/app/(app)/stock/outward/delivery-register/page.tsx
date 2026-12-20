@@ -47,7 +47,7 @@ export default async function DeliveryRegisterPage({
     <div className="space-y-6">
       <PageHeader
         title="Delivery Register"
-        description="One row per issued outward over any period (up to one month), with blank Outward and Inward Officer / Driver columns to fill in."
+        description="One row per location of each issued outward over any period (up to one month), with blank Outward and Inward Officer / Driver columns to fill in."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" asChild>
@@ -118,7 +118,7 @@ export default async function DeliveryRegisterPage({
               </TableHeader>
               <TableBody>
                 {register.rows.map((r) => (
-                  <TableRow key={r.outwardId}>
+                  <TableRow key={r.key}>
                     <TableCell className="tabular-nums">{r.sr}</TableCell>
                     <TableCell className="whitespace-nowrap">
                       <Link href={`/stock/outward/${r.outwardId}`} className="font-medium hover:underline">

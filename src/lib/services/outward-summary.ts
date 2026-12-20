@@ -22,6 +22,8 @@ export type OutwardSummaryFilters = {
 };
 
 export type OutwardSummaryRow = {
+  /** Unique within a section: one outward sending the item to two locations has two rows. */
+  key: string;
   outwardId: string;
   outwardNumber: string;
   date: Date;
@@ -51,11 +53,12 @@ export type OutwardSummary = {
 /** Rounds away float drift (quantities are stored with 3 decimals). */
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
-type FlatLine = OutwardSummaryRow & { itemId: string; itemName: string; itemCode: string; unit: string };
+type FlatLine = Omit<OutwardSummaryRow, "key"> & { itemId: string; itemName: string; itemCode: string; unit: string };
 
 /**
- * One section per item and unit (kg and EA never added together), one row per outward:
- * two lines of the same item on one outward (e.g. two batches) are added into a single row.
+ * One section per item and unit (kg and EA never added together), one row per outward and
+ * location: two lines of the same item to the same place on one outward (e.g. two batches) are
+ * added into a single row, while the same item sent to two locations keeps a row for each.
  * Lines must arrive sorted by date then outward number; sections come out sorted by item name.
  */
 export function groupByItem(lines: readonly FlatLine[]): OutwardSummarySection[] {
@@ -75,11 +78,13 @@ export function groupByItem(lines: readonly FlatLine[]): OutwardSummarySection[]
       };
       sections.set(key, section);
     }
-    const existing = section.byOutward.get(line.outwardId);
+    const rowKey = `${line.outwardId}|${line.locationKitchen.toLowerCase()}`;
+    const existing = section.byOutward.get(rowKey);
     if (existing) {
       existing.qty = round3(existing.qty + line.qty);
     } else {
       const row: OutwardSummaryRow = {
+        key: rowKey,
         outwardId: line.outwardId,
         outwardNumber: line.outwardNumber,
         date: line.date,
@@ -87,7 +92,7 @@ export function groupByItem(lines: readonly FlatLine[]): OutwardSummarySection[]
         billingAddress: line.billingAddress,
         qty: line.qty,
       };
-      section.byOutward.set(line.outwardId, row);
+      section.byOutward.set(rowKey, row);
       section.rows.push(row);
     }
     section.total = round3(section.total + line.qty);
@@ -165,7 +170,7 @@ export async function getOutwardSummary(
     include: {
       item: { select: { name: true, itemCode: true } },
       outward: {
-        select: { id: true, outwardNumber: true, date: true, location: true, kitchen: true, billingAddress: true },
+        select: { id: true, outwardNumber: true, date: true, kitchen: true, billingAddress: true },
       },
     },
     orderBy: [{ outward: { date: "asc" } }, { outward: { outwardNumber: "asc" } }, { id: "asc" }],
@@ -175,7 +180,8 @@ export async function getOutwardSummary(
     outwardId: r.outward.id,
     outwardNumber: r.outward.outwardNumber,
     date: r.outward.date,
-    locationKitchen: locationKitchen(r.outward.location, r.outward.kitchen),
+    // Each line carries its own location; the kitchen is one per outward.
+    locationKitchen: locationKitchen(r.location, r.outward.kitchen),
     billingAddress: r.outward.billingAddress?.trim() || null,
     qty: Number(r.requestedQty),
     itemId: r.itemId,

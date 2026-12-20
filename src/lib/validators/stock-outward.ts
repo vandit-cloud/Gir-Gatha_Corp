@@ -13,6 +13,8 @@ export const outwardItemInputSchema = z.object({
   batchNumber: z.string().optional(),
   serialNumber: z.string().optional(),
   crates: optionalCrates,
+  /** Where this line is delivered (optional); lines are grouped by it on the challan. */
+  location: z.string().max(200, "Location is too long").optional(),
 });
 
 export const createOutwardSchema = z.object({
@@ -26,12 +28,13 @@ export const createOutwardSchema = z.object({
   deliveryAddress: z.string().optional(),
   billingAddress: z.string().optional(),
   sealNumber: z.string().optional(),
-  location: z.string().optional(),
   kitchen: z.string().optional(),
   crates: optionalCrates,
   setTemp: z.string().optional(),
   displayTemp: z.string().optional(),
   departureTemp: z.string().optional(),
+  /** Print the Summary table on a challan with 2+ locations; on unless unticked. */
+  showSummary: z.boolean().optional(),
   receiver: z.string().optional(),
   purpose: z.string().optional(),
   remarks: z.string().optional(),

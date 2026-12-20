@@ -126,7 +126,7 @@ export default async function OutwardSummaryPage({
                     </TableHeader>
                     <TableBody>
                       {s.rows.map((r) => (
-                        <TableRow key={r.outwardId}>
+                        <TableRow key={r.key}>
                           <TableCell className="whitespace-nowrap">
                             <Link href={`/stock/outward/${r.outwardId}`} className="font-medium hover:underline">
                               {r.outwardNumber}
