@@ -64,7 +64,7 @@ function challanFields(data: CreateOutwardInput) {
     sealNumber: data.sealNumber || null,
     // Summary of the line locations, for lists and search; each line keeps its own.
     location: locationSummary(data.items),
-    kitchen: data.kitchen || null,
+    kitchen: normalizeLocation(data.kitchen),
     crates: data.crates ?? null,
     setTemp: data.setTemp || null,
     displayTemp: data.displayTemp || null,
@@ -94,6 +94,44 @@ async function rememberLocations<T extends { location?: string }>(tx: Prisma.Tra
     const name = normalizeLocation(line.location);
     return { ...line, location: name ? spelling.get(name.toLowerCase())! : undefined };
   });
+}
+
+/**
+ * Adds a new kitchen to the saved list and returns the name in its saved spelling, matched
+ * without regard to case ("food zone" becomes "FOOD ZONE").
+ */
+async function rememberKitchen(tx: Prisma.TransactionClient, kitchen: string | undefined) {
+  const name = normalizeLocation(kitchen);
+  if (!name) return undefined;
+  const known = await tx.savedKitchen.findMany({ select: { name: true } });
+  const saved = known.find((k) => k.name.toLowerCase() === name.toLowerCase());
+  if (saved) return saved.name;
+  await tx.savedKitchen.createMany({ data: [{ name }], skipDuplicates: true });
+  return name;
+}
+
+/**
+ * Removes one kitchen from the saved list (Super Admins only). Outwards keep their own copy
+ * of the kitchen text, so past challans and reports are unaffected.
+ */
+export async function deleteSavedKitchenAction(id: string): Promise<ActionResult<{ id: string }>> {
+  try {
+    const user = await requirePermission("STOCK_OUTWARD_CREATE");
+    if (user.roleName !== "Super Admin") throw new Error("Only administrators can remove saved kitchens.");
+    const existing = await prisma.savedKitchen.findUnique({ where: { id } });
+    if (!existing) throw new Error("This kitchen was already removed.");
+    await prisma.savedKitchen.delete({ where: { id } });
+    await writeAuditLog({
+      userId: user.id,
+      action: "ARCHIVE",
+      entityType: "SavedKitchen",
+      entityId: id,
+      oldValues: { name: existing.name },
+    });
+    return { ok: true, data: { id } };
+  } catch (error) {
+    return actionError(error);
+  }
 }
 
 /**
@@ -186,6 +224,7 @@ export async function createOutwardAction(input: unknown): Promise<ActionResult<
       }
 
       data.items = await rememberLocations(tx, data.items);
+      data.kitchen = await rememberKitchen(tx, data.kitchen);
       const outwardNumber = await nextDocumentNumber(tx, "STOCK_OUTWARD");
       return tx.stockOutward.create({
         data: {
@@ -267,6 +306,7 @@ export async function updateOutwardAction(
       }
 
       data.items = await rememberLocations(tx, data.items);
+      data.kitchen = await rememberKitchen(tx, data.kitchen);
       await tx.stockOutwardItem.deleteMany({ where: { outwardId: id } });
       await tx.stockOutward.update({
         where: { id },

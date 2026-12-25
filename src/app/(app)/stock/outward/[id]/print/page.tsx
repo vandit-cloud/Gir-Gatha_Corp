@@ -12,7 +12,7 @@ import {
   COMPANY_NAME,
   COMPANY_STAMP_PATH,
 } from "@/lib/brand";
-import { groupLinesByLocation, summariseItemsByLocation, type LocationGroup } from "@/lib/outward-locations";
+import { groupLinesByItem, groupLinesByLocation, type ItemGroup } from "@/lib/outward-locations";
 
 export const metadata = { title: "Print Delivery Challan" };
 
@@ -23,27 +23,18 @@ const qty = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2,
 /** Rounds away float drift (quantities are stored with 3 decimals). */
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
-// Fixed widths so Item gets the wide column (as on the client's challan) and every location's
-// table lines up with the next one and with the final total.
-const COLUMNS = [
-  ["Sr", "5%"],
-  ["Product Code", "11%"],
-  ["Item", "34%"],
-  ["UOM", "8%"],
-  ["Qty Supplied", "14%"],
-  ["Qty Rejected", "11%"],
-  ["Remarks", "17%"],
-] as const;
-
-function Columns() {
-  return (
-    <colgroup>
-      {COLUMNS.map(([h, width]) => (
-        <col key={h} style={{ width }} />
-      ))}
-    </colgroup>
-  );
-}
+// Preferred widths in px. Item and Location have none: they take the rest of the sheet and grow
+// with the names on the challan, and the other columns narrow down when a name needs the room.
+const COLUMNS: readonly [heading: string, width?: number][] = [
+  ["Sr", 36],
+  ["Product Code", 72],
+  ["Item"],
+  ["UOM", 48],
+  ["Qty Supplied", 100],
+  ["Location"],
+  ["Qty Rejected", 76],
+  ["Remarks", 96],
+];
 
 export default async function PrintStockOutwardPage({
   params,
@@ -65,11 +56,11 @@ export default async function PrintStockOutwardPage({
   if (!outward) notFound();
 
   const cancelled = outward.status === "CANCELLED";
-  const totalQty = round3(outward.items.reduce((sum, i) => sum + Number(i.requestedQty), 0));
-  // One box per location (in the order first used, lines without a location last). A challan
-  // where no line has a location prints a single table, as before.
-  const groups = groupLinesByLocation(outward.items);
-  const byLocation = groups.some((g) => g.location);
+  // One block per item, holding its lines from every location. When no item is on more than one
+  // line there is nothing to group, so all lines share a single block.
+  const itemGroups = groupLinesByItem(outward.items);
+  const byItem = itemGroups.some((g) => g.lines.length > 1);
+  const locationCount = groupLinesByLocation(outward.items).length;
 
   const challanDetails: [string, string | null | undefined][] = [
     ["Challan No", outward.outwardNumber],
@@ -95,7 +86,8 @@ export default async function PrintStockOutwardPage({
           @page { size: A4; margin: 0; }
           .no-print { display: none !important; }
           aside, header { display: none !important; }
-          main { padding: 0 !important; }
+          /* visible: a clipped <main> would cut off the end of a challan that runs onto more pages. */
+          main { padding: 0 !important; overflow: visible !important; }
         }
       `}</style>
 
@@ -177,38 +169,13 @@ export default async function PrintStockOutwardPage({
         ))}
       </div>
 
-      {byLocation ? (
-        <div className="space-y-2">
-          {groups.map((group) => (
-            <LinesTable
-              key={group.location ?? ""}
-              location={group.location ?? "—"}
-              lines={group.lines}
-              footerLabel="Subtotal"
-            />
-          ))}
-          {/* One total for every location, under the same columns. */}
-          <table className={`${cell} w-full table-fixed border-collapse`}>
-            <Columns />
-            <tbody>
-              <tr className="font-bold">
-                <td colSpan={4} className={`${cell} px-2 py-1.5 text-center`}>
-                  Total (all locations)
-                </td>
-                <td className={`${cell} px-2 py-1.5 text-left tabular-nums`}>{qty(totalQty)}</td>
-                <td className={cell} />
-                <td className={cell} />
-              </tr>
-            </tbody>
-          </table>
-          {/* Two or more locations (and Summary ticked on the outward): each item once, with what went to each location and its total. */}
-          {groups.length > 1 && outward.showSummary && <SummaryTable groups={groups} />}
-        </div>
-      ) : (
-        <LinesTable lines={outward.items} footerLabel="Total" />
-      )}
+      <div className="space-y-2">
+        <LinesTable groups={byItem ? itemGroups.map((g) => g.lines) : [outward.items]} />
+        {/* Two or more locations (and Summary ticked on the outward): each item once, with its total. */}
+        {locationCount > 1 && outward.showSummary && <SummaryTable groups={itemGroups} />}
+      </div>
 
-      <div className={`${cell} grid grid-cols-[2.4fr_0.6fr_1.2fr]`}>
+      <div className={`${cell} grid break-inside-avoid grid-cols-[2.4fr_0.6fr_1.2fr]`}>
         <table className="w-full border-collapse">
           <thead>
             <tr>
@@ -246,7 +213,7 @@ export default async function PrintStockOutwardPage({
         </div>
       </div>
 
-      <div className={`${cell} grid h-56 grid-cols-2`}>
+      <div className={`${cell} grid h-56 break-inside-avoid grid-cols-2`}>
         {CHALLAN_STAMP_BOXES.map((label) => (
           <div key={label} className="border-r border-neutral-800 pt-1 text-center last:border-r-0">
             {label}
@@ -274,69 +241,101 @@ function AddressBlock({ label, address }: { label: string; address: string | nul
 type PrintLine = {
   id: string;
   unit: string;
+  location: string | null;
   requestedQty: { toString(): string };
   item: { sku: string; name: string };
 };
 
 /**
- * The item table: an optional "Location : X" box, the heading row, the lines numbered from 1,
- * and a subtotal (or total) row. The location and heading rows repeat if the table runs onto
- * another page; the subtotal prints once, at the end.
+ * Text size and wrapping for the item lines. Names stay on one line; when the longest item name
+ * and location together are too long for an A4 sheet the text gets smaller, and only names that
+ * still can't fit are allowed to wrap (otherwise Remarks would be cut off at the paper's edge).
  */
-function LinesTable({ location, lines, footerLabel }: { location?: string; lines: PrintLine[]; footerLabel: string }) {
-  const sum = round3(lines.reduce((s, l) => s + Number(l.requestedQty), 0));
+function nameFit(lines: PrintLine[]) {
+  const longest = (texts: string[]) => Math.max(0, ...texts.map((t) => t.length));
+  const chars = longest(lines.map((l) => l.item.name)) + longest(lines.map((l) => l.location ?? ""));
+  if (chars <= 50) return "[&_.name]:whitespace-nowrap";
+  if (chars <= 64) return "text-[11px] [&_.name]:whitespace-nowrap";
+  return "text-[11px] [&_.name]:break-words";
+}
+
+/**
+ * The item lines, one boxed block per group with its own subtotal; Sr runs on from block to block.
+ * It is a single table with gaps, so the columns fit the longest names and still line up. Only the
+ * first block shows the headings: the others keep that row blank, as the client asked.
+ */
+function LinesTable({ groups }: { groups: PrintLine[][] }) {
+  const startSr = groups.map((_, i) => 1 + groups.slice(0, i).reduce((n, g) => n + g.length, 0));
+  const headingCell = (h: string) =>
+    `${cell} px-2 py-1.5 font-semibold ${h === "Qty Supplied" ? "text-left" : "text-center"}`;
   return (
-    <table className={`${cell} w-full table-fixed border-collapse`}>
-      <Columns />
+    <table className={`w-full border-collapse ${nameFit(groups.flat())}`}>
+      <colgroup>
+        {COLUMNS.map(([h, width]) => (
+          <col key={h} style={{ width }} />
+        ))}
+      </colgroup>
       <thead>
-        {location !== undefined && (
-          <tr>
-            <th colSpan={COLUMNS.length} className={`${cell} px-3 py-1.5 text-left font-semibold`}>
-              Location : <span className="uppercase">{location}</span>
-            </th>
-          </tr>
-        )}
         <tr>
           {COLUMNS.map(([h]) => (
-            <th key={h} className={`${cell} px-2 py-1.5 font-semibold ${h === "Qty Supplied" ? "text-left" : "text-center"}`}>
+            <th key={h} className={headingCell(h)}>
               {h}
             </th>
           ))}
         </tr>
       </thead>
-      <tbody>
-        {lines.map((line, idx) => (
-          <tr key={line.id}>
-            <td className={`${cell} px-2 py-1 text-center`}>{idx + 1}</td>
-            <td className={`${cell} px-2 py-1 font-medium`}>{line.item.sku}</td>
-            <td className={`${cell} px-2 py-1 font-medium`}>{line.item.name}</td>
-            <td className={`${cell} px-2 py-1 text-center uppercase`}>{line.unit}</td>
-            <td className={`${cell} px-2 py-1 text-left font-medium tabular-nums`}>{qty(Number(line.requestedQty))}</td>
-            <td className={`${cell} px-2 py-1`} />
-            <td className={`${cell} px-2 py-1`} />
+      {groups.map((lines, groupIdx) => (
+        <tbody key={lines[0].id} className="[&>tr]:break-inside-avoid">
+          {groupIdx > 0 && (
+            <>
+              <tr aria-hidden className="break-after-avoid">
+                <td colSpan={COLUMNS.length} className="h-2 p-0" />
+              </tr>
+              <tr aria-hidden className="break-after-avoid">
+                {COLUMNS.map(([h]) => (
+                  // The hidden text keeps this row exactly as tall as the real headings.
+                  <td key={h} className={headingCell(h)}>
+                    <span className="invisible">{h}</span>
+                  </td>
+                ))}
+              </tr>
+            </>
+          )}
+          {lines.map((line, idx) => (
+            <tr key={line.id}>
+              <td className={`${cell} px-2 py-1 text-center`}>{startSr[groupIdx] + idx}</td>
+              <td className={`${cell} px-2 py-1 font-medium`}>{line.item.sku}</td>
+              <td className={`${cell} name px-2 py-1 font-medium`}>{line.item.name}</td>
+              <td className={`${cell} px-2 py-1 text-center uppercase`}>{line.unit}</td>
+              <td className={`${cell} px-2 py-1 text-left font-medium tabular-nums`}>{qty(Number(line.requestedQty))}</td>
+              <td className={`${cell} name px-2 py-1`}>{line.location}</td>
+              <td className={`${cell} px-2 py-1`} />
+              <td className={`${cell} px-2 py-1`} />
+            </tr>
+          ))}
+          {/* A body row, not <tfoot>: browsers repeat a footer on every printed page. */}
+          <tr className="font-bold">
+            <td colSpan={4} className={`${cell} px-2 py-1.5 text-center`}>
+              Subtotal
+            </td>
+            <td className={`${cell} px-2 py-1.5 text-left tabular-nums`}>
+              {qty(round3(lines.reduce((sum, l) => sum + Number(l.requestedQty), 0)))}
+            </td>
+            <td className={cell} />
+            <td className={cell} />
+            <td className={cell} />
           </tr>
-        ))}
-        {/* A body row, not <tfoot>: browsers repeat a footer on every printed page. */}
-        <tr className="font-bold">
-          <td colSpan={4} className={`${cell} px-2 py-1.5 text-center`}>
-            {footerLabel}
-          </td>
-          <td className={`${cell} px-2 py-1.5 text-left tabular-nums`}>{qty(sum)}</td>
-          <td className={cell} />
-          <td className={cell} />
-        </tr>
-      </tbody>
+        </tbody>
+      ))}
     </table>
   );
 }
 
 /**
- * Summary under the location boxes: each item once (Sr, Product Code, Item, UOM) with its Total
- * across all locations, then a total row.
+ * Summary under the item tables: each item once (Sr, Product Code, Item, UOM) with its Total
+ * across all locations.
  */
-function SummaryTable({ groups }: { groups: LocationGroup<PrintLine & { itemId: string }>[] }) {
-  const rows = summariseItemsByLocation(groups);
-  const grandTotal = round3(rows.reduce((s, r) => s + r.total, 0));
+function SummaryTable({ groups }: { groups: ItemGroup<PrintLine>[] }) {
   const th = `${cell} px-2 py-1.5 font-semibold`;
   return (
     <table className={`${cell} w-full table-fixed border-collapse`}>
@@ -362,21 +361,15 @@ function SummaryTable({ groups }: { groups: LocationGroup<PrintLine & { itemId: 
         </tr>
       </thead>
       <tbody>
-        {rows.map((row, idx) => (
-          <tr key={`${row.line.itemId}|${row.unit}`}>
+        {groups.map((group, idx) => (
+          <tr key={group.key}>
             <td className={`${cell} px-2 py-1 text-center`}>{idx + 1}</td>
-            <td className={`${cell} px-2 py-1 font-medium`}>{row.line.item.sku}</td>
-            <td className={`${cell} px-2 py-1 font-medium`}>{row.line.item.name}</td>
-            <td className={`${cell} px-2 py-1 text-center uppercase`}>{row.unit}</td>
-            <td className={`${cell} px-2 py-1 text-left font-bold tabular-nums`}>{qty(row.total)}</td>
+            <td className={`${cell} px-2 py-1 font-medium`}>{group.lines[0].item.sku}</td>
+            <td className={`${cell} px-2 py-1 font-medium`}>{group.lines[0].item.name}</td>
+            <td className={`${cell} px-2 py-1 text-center uppercase`}>{group.unit}</td>
+            <td className={`${cell} px-2 py-1 text-left font-bold tabular-nums`}>{qty(group.total)}</td>
           </tr>
         ))}
-        <tr className="font-bold">
-          <td colSpan={4} className={`${cell} px-2 py-1.5 text-center`}>
-            Total
-          </td>
-          <td className={`${cell} px-2 py-1.5 text-left tabular-nums`}>{qty(grandTotal)}</td>
-        </tr>
       </tbody>
     </table>
   );
