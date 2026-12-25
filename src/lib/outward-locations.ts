@@ -1,7 +1,7 @@
 /**
- * Per-line locations on a stock outward. Each line can go to its own location; the challan
- * print and the Delivery Register group lines by location, and the outward keeps a short
- * summary ("R&R, 54 Acre") in its own `location` field for lists and search.
+ * Per-line locations on a stock outward. Each line can go to its own location; the
+ * Delivery Register groups lines by location, the challan print groups them by item with a
+ * Location column, and the outward keeps a short summary ("R&R, 54 Acre") in its own `location` field for lists and search.
  */
 
 /** Trims and collapses inner spaces; blank becomes null. */
@@ -52,42 +52,12 @@ export function locationSummary(lines: readonly { location?: string | null }[]):
   return seen.size ? [...seen.values()].join(", ") : null;
 }
 
-/**
- * The same lines reordered so each location's lines sit together, in the order each location
- * first appears, with lines without a location last (the challan print's order). The outward
- * form keeps its rows this way so every location is one block.
- */
-export function orderLinesByLocation<T extends { location?: string | null }>(lines: readonly T[]): T[] {
-  return groupLinesByLocation(lines.map((line) => ({ line, location: line.location ?? null }))).flatMap((g) =>
-    g.lines.map((x) => x.line),
-  );
-}
-
-export type LocationBlock = {
-  /** The block's location as written on its first row ("" when it has none). */
-  location: string;
-  /** Index of the block's first row, and one past its last row. */
-  start: number;
-  end: number;
-};
-
-/** Runs of consecutive rows with the same location (case and spaces ignored): the form's blocks. */
-export function locationBlocks(lines: readonly { location?: string | null }[]): LocationBlock[] {
-  const blocks: LocationBlock[] = [];
-  lines.forEach((line, index) => {
-    const last = blocks[blocks.length - 1];
-    if (last && locationKey(last.location) === locationKey(line.location)) last.end = index + 1;
-    else blocks.push({ location: normalizeLocation(line.location) ?? "", start: index, end: index + 1 });
-  });
-  return blocks;
-}
-
-export type ItemSummaryRow<T> = {
-  /** The first line of this item, for its code and name. */
-  line: T;
+export type ItemGroup<T> = {
+  /** Item + unit, unique per group. */
+  key: string;
+  /** Every line of this item, in the order entered; the first one gives its code and name. */
+  lines: T[];
   unit: string;
-  /** Quantity sent to each location, in the same order as the groups given (0 when none). */
-  perLocation: number[];
   total: number;
 };
 
@@ -95,26 +65,22 @@ export type ItemSummaryRow<T> = {
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /**
- * The challan's summary table: each item once (in the order first used), with how much went to
- * each location and the total across all of them. The same item in two units (KG and EA) stays
- * two rows, as the two can't be added.
+ * Groups lines by item, in the order each item first appears, with the item's total across all
+ * locations. The same item in two units (KG and EA) stays two groups, as the two can't be added.
  */
-export function summariseItemsByLocation<T extends { itemId: string; unit: string; requestedQty: { toString(): string } }>(
-  groups: readonly LocationGroup<T>[],
-): ItemSummaryRow<T>[] {
-  const rows = new Map<string, ItemSummaryRow<T>>();
-  groups.forEach((group, g) => {
-    for (const line of group.lines) {
-      const key = `${line.itemId}|${line.unit.trim().toUpperCase()}`;
-      let row = rows.get(key);
-      if (!row) {
-        row = { line, unit: line.unit, perLocation: groups.map(() => 0), total: 0 };
-        rows.set(key, row);
-      }
-      const qty = Number(line.requestedQty);
-      row.perLocation[g] = round3(row.perLocation[g] + qty);
-      row.total = round3(row.total + qty);
+export function groupLinesByItem<T extends { itemId: string; unit: string; requestedQty: { toString(): string } }>(
+  lines: readonly T[],
+): ItemGroup<T>[] {
+  const groups = new Map<string, ItemGroup<T>>();
+  for (const line of lines) {
+    const key = `${line.itemId}|${line.unit.trim().toUpperCase()}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, lines: [], unit: line.unit, total: 0 };
+      groups.set(key, group);
     }
-  });
-  return [...rows.values()];
+    group.lines.push(line);
+    group.total = round3(group.total + Number(line.requestedQty));
+  }
+  return [...groups.values()];
 }

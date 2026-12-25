@@ -37,7 +37,7 @@ export default async function EditStockOutwardPage({
     }
   }
   const lineItemIds = outward.items.map((line) => line.itemId);
-  const [warehouses, items, vehicles, drivers, savedAddresses, savedLocations, settingsOrderId] = await Promise.all([
+  const [warehouses, items, vehicles, drivers, savedAddresses, savedLocations, savedKitchens, settingsOrderId] = await Promise.all([
     // Keep the draft's current warehouse/items selectable even if since deactivated.
     prisma.warehouse.findMany({
       where: { OR: [{ status: "ACTIVE" }, { id: outward.warehouseId }] },
@@ -65,6 +65,7 @@ export default async function EditStockOutwardPage({
     }),
     prisma.deliveryAddress.findMany({ orderBy: { address: "asc" }, select: { id: true, address: true } }),
     prisma.savedLocation.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.savedKitchen.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     getOutwardOrderId(),
   ]);
 
@@ -98,6 +99,7 @@ export default async function EditStockOutwardPage({
         drivers={drivers.map((d) => ({ id: d.id, fullName: d.fullName }))}
         savedAddresses={savedAddresses}
         savedLocations={savedLocations}
+        savedKitchens={savedKitchens}
         // A saved outward keeps its own Order ID; a blank one gets the Settings value on save.
         orderId={outward.orderReference?.trim() || settingsOrderId}
         canRemoveAddresses={user.roleName === "Super Admin"}
