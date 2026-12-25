@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { groupLinesByItem, groupLinesByLocation, locationSummary, normalizeLocation } from "./outward-locations";
+import {
+  groupLinesByLocation,
+  locationBlocks,
+  locationSummary,
+  normalizeLocation,
+  orderLinesByLocation,
+  summariseItemsByLocation,
+} from "./outward-locations";
 
 const line = (id: string, location: string | null) => ({ id, location });
 
@@ -37,29 +44,53 @@ describe("outward line locations", () => {
     expect(locationSummary([{ location: "R&R" }, { location: "54 Acre" }, { location: "r&r" }, {}])).toBe("R&R, 54 Acre");
     expect(locationSummary([{ location: "" }, { location: null }])).toBeNull();
   });
+
+  it("reorders rows so each location is together, blank last", () => {
+    const rows = [line("1", "A"), line("2", null), line("3", "b"), line("4", "a "), line("5", "B")];
+    expect(orderLinesByLocation(rows).map((l) => l.id)).toEqual(["1", "4", "3", "5", "2"]);
+  });
+
+  it("finds the blocks of consecutive rows with one location", () => {
+    expect(locationBlocks([line("1", "R&R"), line("2", "r&r"), line("3", ""), line("4", null), line("5", "Sola")])).toEqual([
+      { location: "R&R", start: 0, end: 2 },
+      { location: "", start: 2, end: 4 },
+      { location: "Sola", start: 4, end: 5 },
+    ]);
+    expect(locationBlocks([])).toEqual([]);
+  });
 });
 
-describe("challan lines grouped by item", () => {
-  const l = (itemId: string, qty: number, location: string, unit = "KG") => ({ itemId, unit, requestedQty: qty, location });
+describe("item summary across locations", () => {
+  const l = (itemId: string, qty: number, location: string, unit = "KG") => ({
+    id: `${itemId}-${location}`,
+    itemId,
+    unit,
+    requestedQty: qty,
+    location,
+  });
 
-  it("puts one item's lines from every location together, with its total", () => {
-    const groups = groupLinesByItem([
-      l("banana", 10, "R&R"),
+  it("adds the same item across locations (client's example)", () => {
+    const groups = groupLinesByLocation([
+      l("almond", 10, "R&R"),
       l("napier", 20, "R&R"),
       l("napier", 10, "10 Acre"),
-      l("banana", 5, "10 Acre"),
-      l("almond", 20, "10 Acre"),
+      l("almond", 5, "10 Acre"),
+      l("banana", 20, "10 Acre"),
+      l("almond", 10, "20 Acre"),
+      l("napier", 20, "20 Acre"),
     ]);
-    expect(groups.map((g) => [g.lines[0].itemId, g.lines.map((x) => x.location), g.total])).toEqual([
-      ["banana", ["R&R", "10 Acre"], 15],
-      ["napier", ["R&R", "10 Acre"], 30],
-      ["almond", ["10 Acre"], 20],
+    const rows = summariseItemsByLocation(groups);
+    expect(rows.map((r) => [r.line.itemId, r.perLocation, r.total])).toEqual([
+      ["almond", [10, 5, 10], 25],
+      ["napier", [20, 10, 20], 50],
+      ["banana", [0, 20, 0], 20],
     ]);
   });
 
-  it("keeps different units apart, ignores unit case, and rounds float drift", () => {
-    const groups = groupLinesByItem([l("x", 1.1, "A"), l("x", 2.2, "B", "kg"), l("x", 5, "A", "EA")]);
-    expect(groups.map((g) => [g.unit, g.total])).toEqual([
+  it("adds two lines of one item at one location, and keeps different units apart", () => {
+    const groups = groupLinesByLocation([l("x", 1.1, "A"), l("x", 2.2, "A"), l("x", 5, "A", "EA")]);
+    const rows = summariseItemsByLocation(groups);
+    expect(rows.map((r) => [r.unit, r.total])).toEqual([
       ["KG", 3.3],
       ["EA", 5],
     ]);

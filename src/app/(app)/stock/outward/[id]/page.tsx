@@ -136,11 +136,11 @@ export default async function StockOutwardDetailPage({
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead>Location</TableHead>
                   <TableHead>Item</TableHead>
                   <TableHead className="text-right">Available (at request)</TableHead>
                   <TableHead>Requested Qty</TableHead>
                   <TableHead>Unit</TableHead>
-                  <TableHead>Location</TableHead>
                   <TableHead>Batch #</TableHead>
                   <TableHead>Serial #</TableHead>
                   <TableHead>Crates</TableHead>
@@ -149,6 +149,7 @@ export default async function StockOutwardDetailPage({
               <TableBody>
                 {outward.items.map((line) => (
                   <TableRow key={line.id}>
+                    <TableCell>{line.location ?? "—"}</TableCell>
                     <TableCell>
                       <p className="font-medium">{line.item.name}</p>
                       <p className="text-xs text-muted-foreground">{line.item.sku}</p>
@@ -160,7 +161,6 @@ export default async function StockOutwardDetailPage({
                       {Number(line.requestedQty).toLocaleString()}
                     </TableCell>
                     <TableCell>{line.unit}</TableCell>
-                    <TableCell>{line.location ?? "—"}</TableCell>
                     <TableCell>{line.batchNumber ?? "—"}</TableCell>
                     <TableCell>{line.serialNumber ?? "—"}</TableCell>
                     <TableCell className="tabular-nums">{line.crates ?? "—"}</TableCell>

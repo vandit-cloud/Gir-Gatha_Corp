@@ -28,7 +28,7 @@ export const createOutwardSchema = z.object({
   deliveryAddress: z.string().optional(),
   billingAddress: z.string().optional(),
   sealNumber: z.string().optional(),
-  kitchen: z.string().max(200, "Kitchen is too long").optional(),
+  kitchen: z.string().optional(),
   crates: optionalCrates,
   setTemp: z.string().optional(),
   displayTemp: z.string().optional(),

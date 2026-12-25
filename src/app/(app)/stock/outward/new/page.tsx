@@ -9,7 +9,7 @@ export const metadata = { title: "New Stock Outward" };
 export default async function NewStockOutwardPage() {
   const user = await requirePermission("STOCK_OUTWARD_CREATE");
 
-  const [warehouses, items, vehicles, drivers, savedAddresses, savedLocations, savedKitchens, settingsOrderId] = await Promise.all([
+  const [warehouses, items, vehicles, drivers, savedAddresses, savedLocations, settingsOrderId] = await Promise.all([
     prisma.warehouse.findMany({ where: { status: "ACTIVE" }, orderBy: { name: "asc" } }),
     prisma.item.findMany({
       where: { isActive: true },
@@ -27,7 +27,6 @@ export default async function NewStockOutwardPage() {
     prisma.driver.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" } }),
     prisma.deliveryAddress.findMany({ orderBy: { address: "asc" }, select: { id: true, address: true } }),
     prisma.savedLocation.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
-    prisma.savedKitchen.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     getOutwardOrderId(),
   ]);
 
@@ -50,7 +49,6 @@ export default async function NewStockOutwardPage() {
         drivers={drivers.map((d) => ({ id: d.id, fullName: d.fullName }))}
         savedAddresses={savedAddresses}
         savedLocations={savedLocations}
-        savedKitchens={savedKitchens}
         orderId={settingsOrderId}
         canRemoveAddresses={user.roleName === "Super Admin"}
       />
