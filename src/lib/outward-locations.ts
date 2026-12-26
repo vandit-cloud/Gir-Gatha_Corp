@@ -1,7 +1,7 @@
 /**
  * Per-line locations on a stock outward. Each line can go to its own location; the
- * Delivery Register groups lines by location, the challan print groups them by item with a
- * Location column, and the outward keeps a short summary ("R&R, 54 Acre") in its own `location` field for lists and search.
+ * Delivery Register and the challan print group lines by location, the challan's Summary
+ * groups them by item, and the outward keeps a short summary ("R&R, 54 Acre") in its own `location` field for lists and search.
  */
 
 /** Trims and collapses inner spaces; blank becomes null. */
@@ -83,4 +83,16 @@ export function groupLinesByItem<T extends { itemId: string; unit: string; reque
     group.total = round3(group.total + Number(line.requestedQty));
   }
   return [...groups.values()];
+}
+
+/** Quantity totals per unit (upper-cased), in the order each unit first appears. */
+export function subtotalsByUnit(
+  lines: readonly { unit: string; requestedQty: { toString(): string } }[],
+): { unit: string; total: number }[] {
+  const totals = new Map<string, number>();
+  for (const line of lines) {
+    const unit = line.unit.trim().toUpperCase();
+    totals.set(unit, round3((totals.get(unit) ?? 0) + Number(line.requestedQty)));
+  }
+  return [...totals].map(([unit, total]) => ({ unit, total }));
 }

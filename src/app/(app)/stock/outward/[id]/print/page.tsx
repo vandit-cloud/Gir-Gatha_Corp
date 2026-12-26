@@ -12,7 +12,7 @@ import {
   COMPANY_NAME,
   COMPANY_STAMP_PATH,
 } from "@/lib/brand";
-import { groupLinesByItem, groupLinesByLocation, type ItemGroup } from "@/lib/outward-locations";
+import { groupLinesByItem, groupLinesByLocation, subtotalsByUnit, type ItemGroup } from "@/lib/outward-locations";
 
 export const metadata = { title: "Print Delivery Challan" };
 
@@ -20,8 +20,6 @@ export const metadata = { title: "Print Delivery Challan" };
 const cell = "border border-neutral-800";
 
 const qty = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
-/** Rounds away float drift (quantities are stored with 3 decimals). */
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 // Preferred widths in px. Item and Location have none: they take the rest of the sheet and grow
 // with the names on the challan, and the other columns narrow down when a name needs the room.
@@ -56,11 +54,8 @@ export default async function PrintStockOutwardPage({
   if (!outward) notFound();
 
   const cancelled = outward.status === "CANCELLED";
-  // One block per item, holding its lines from every location. When no item is on more than one
-  // line there is nothing to group, so all lines share a single block.
-  const itemGroups = groupLinesByItem(outward.items);
-  const byItem = itemGroups.some((g) => g.lines.length > 1);
-  const locationCount = groupLinesByLocation(outward.items).length;
+  // One block per location, holding all of its items in the order they were added.
+  const locationGroups = groupLinesByLocation(outward.items);
 
   const challanDetails: [string, string | null | undefined][] = [
     ["Challan No", outward.outwardNumber],
@@ -170,9 +165,9 @@ export default async function PrintStockOutwardPage({
       </div>
 
       <div className="space-y-2">
-        <LinesTable groups={byItem ? itemGroups.map((g) => g.lines) : [outward.items]} />
+        <LinesTable groups={locationGroups.map((g) => g.lines)} />
         {/* Two or more locations (and Summary ticked on the outward): each item once, with its total. */}
-        {locationCount > 1 && outward.showSummary && <SummaryTable groups={itemGroups} />}
+        {locationGroups.length > 1 && outward.showSummary && <SummaryTable groups={groupLinesByItem(outward.items)} />}
       </div>
 
       <div className={`${cell} grid break-inside-avoid grid-cols-[2.4fr_0.6fr_1.2fr]`}>
@@ -260,14 +255,13 @@ function nameFit(lines: PrintLine[]) {
 }
 
 /**
- * The item lines, one boxed block per group with its own subtotal; Sr runs on from block to block.
- * It is a single table with gaps, so the columns fit the longest names and still line up. Only the
- * first block shows the headings: the others keep that row blank, as the client asked.
+ * The item lines, one boxed block per location with its own subtotal; Sr runs on from block to
+ * block. It is a single table with gaps, so the columns fit the longest names and still line up.
+ * Only the first block has a heading row (repeated at the top of each printed page). A location
+ * with items in different units gets one subtotal per unit, as KG and EA can't be added together.
  */
 function LinesTable({ groups }: { groups: PrintLine[][] }) {
   const startSr = groups.map((_, i) => 1 + groups.slice(0, i).reduce((n, g) => n + g.length, 0));
-  const headingCell = (h: string) =>
-    `${cell} px-2 py-1.5 font-semibold ${h === "Qty Supplied" ? "text-left" : "text-center"}`;
   return (
     <table className={`w-full border-collapse ${nameFit(groups.flat())}`}>
       <colgroup>
@@ -278,7 +272,7 @@ function LinesTable({ groups }: { groups: PrintLine[][] }) {
       <thead>
         <tr>
           {COLUMNS.map(([h]) => (
-            <th key={h} className={headingCell(h)}>
+            <th key={h} className={`${cell} px-2 py-1.5 font-semibold ${h === "Qty Supplied" ? "text-left" : "text-center"}`}>
               {h}
             </th>
           ))}
@@ -287,19 +281,9 @@ function LinesTable({ groups }: { groups: PrintLine[][] }) {
       {groups.map((lines, groupIdx) => (
         <tbody key={lines[0].id} className="[&>tr]:break-inside-avoid">
           {groupIdx > 0 && (
-            <>
-              <tr aria-hidden className="break-after-avoid">
-                <td colSpan={COLUMNS.length} className="h-2 p-0" />
-              </tr>
-              <tr aria-hidden className="break-after-avoid">
-                {COLUMNS.map(([h]) => (
-                  // The hidden text keeps this row exactly as tall as the real headings.
-                  <td key={h} className={headingCell(h)}>
-                    <span className="invisible">{h}</span>
-                  </td>
-                ))}
-              </tr>
-            </>
+            <tr aria-hidden className="break-after-avoid">
+              <td colSpan={COLUMNS.length} className="h-2 p-0" />
+            </tr>
           )}
           {lines.map((line, idx) => (
             <tr key={line.id}>
@@ -314,17 +298,17 @@ function LinesTable({ groups }: { groups: PrintLine[][] }) {
             </tr>
           ))}
           {/* A body row, not <tfoot>: browsers repeat a footer on every printed page. */}
-          <tr className="font-bold">
-            <td colSpan={4} className={`${cell} px-2 py-1.5 text-center`}>
-              Subtotal
-            </td>
-            <td className={`${cell} px-2 py-1.5 text-left tabular-nums`}>
-              {qty(round3(lines.reduce((sum, l) => sum + Number(l.requestedQty), 0)))}
-            </td>
-            <td className={cell} />
-            <td className={cell} />
-            <td className={cell} />
-          </tr>
+          {subtotalsByUnit(lines).map(({ unit, total }, _, all) => (
+            <tr key={unit} className="font-bold">
+              <td colSpan={4} className={`${cell} px-2 py-1.5 text-center`}>
+                {all.length > 1 ? `Subtotal (${unit})` : "Subtotal"}
+              </td>
+              <td className={`${cell} px-2 py-1.5 text-left tabular-nums`}>{qty(total)}</td>
+              <td className={cell} />
+              <td className={cell} />
+              <td className={cell} />
+            </tr>
+          ))}
         </tbody>
       ))}
     </table>
@@ -332,7 +316,7 @@ function LinesTable({ groups }: { groups: PrintLine[][] }) {
 }
 
 /**
- * Summary under the item tables: each item once (Sr, Product Code, Item, UOM) with its Total
+ * Summary under the location tables: each item once (Sr, Product Code, Item, UOM) with its Total
  * across all locations.
  */
 function SummaryTable({ groups }: { groups: ItemGroup<PrintLine>[] }) {

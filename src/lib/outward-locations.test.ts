@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupLinesByItem, groupLinesByLocation, locationSummary, normalizeLocation } from "./outward-locations";
+import { groupLinesByItem, groupLinesByLocation, locationSummary, normalizeLocation, subtotalsByUnit } from "./outward-locations";
 
 const line = (id: string, location: string | null) => ({ id, location });
 
@@ -62,6 +62,21 @@ describe("challan lines grouped by item", () => {
     expect(groups.map((g) => [g.unit, g.total])).toEqual([
       ["KG", 3.3],
       ["EA", 5],
+    ]);
+  });
+});
+
+describe("subtotalsByUnit", () => {
+  it("adds up each unit on its own, ignoring case and float drift", () => {
+    const lines = [
+      { unit: "EA", requestedQty: 50 },
+      { unit: "kg", requestedQty: 1.1 },
+      { unit: "KG", requestedQty: 2.2 },
+      { unit: "EA", requestedQty: 20 },
+    ];
+    expect(subtotalsByUnit(lines)).toEqual([
+      { unit: "EA", total: 70 },
+      { unit: "KG", total: 3.3 },
     ]);
   });
 });
